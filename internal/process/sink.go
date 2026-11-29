@@ -34,7 +34,10 @@ func (s *Sink) Write(p []byte) {
 
 	_, _ = s.bw.Write(p)
 
-	// 書き出すバッファが到着してから 200ms で flush する
+	// 行ごとに write(2) すると遅いので、64 KiB までためて書き出す。
+	// まだ書き出していない最初の書き込みから 200ms で flush する。
+	// 書き込みのたびに Reset すると、200ms より短い間隔で書き続ける子の出力が
+	// 64 KiB たまるまでファイルに出ないので、pending の間は Reset しない。
 	if s.timer == nil {
 		s.timer = time.AfterFunc(200*time.Millisecond, s.flush)
 		s.pending = true
