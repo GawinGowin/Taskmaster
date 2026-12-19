@@ -35,24 +35,24 @@ type testShell struct {
 // NewShell は readline の Config を中で決めていて、入出力を差し替えられない。
 // そこで、NewShell と同じフィールドの Shell をここで組み立てる。
 // FuncIsTerminal で端末ではないと答えると、readline は raw モードに入らず、Stdin から 1 行ずつ読む。
-// raw モードの出入りも何もしない関数に差し替える。readline v1.5.1 の RawMode は state を排他なしで読み書きするので、
-// 次の Readline() の EnterRawMode と、見張り goroutine の Close の ExitRawMode が -race で衝突する。
-// Stdin は端末ではないので、差し替えても失うものは無い。
+// raw モードの出入りは fakeRawMode に差し替える。readline v1.5.1 の RawMode と同じく state を排他なしで読み書きするので、
+// Readline() と並行に rl.Close() を呼ぶと、EnterRawMode と ExitRawMode の衝突を -race が報告する（#23）。
 //
-// readline の Close は渡した Stdin を閉じないので、最初の Close はパイプの書き端が閉じるまで戻らない。
-// 見張り goroutine がその Close で止まったまま残るので、後始末で書き端を閉じる。
+// 本番の CancelableStdin の代わりに、パイプの読み端を Shell.stdin に入れる。
+// done が閉じたら見張り goroutine がこれを閉じ、Readline() が io.EOF で戻る。
 func newTestShell(t *testing.T) *testShell {
 	t.Helper()
 
 	pr, pw := io.Pipe()
+	raw := &fakeRawMode{}
 	rl, err := readline.NewEx(&readline.Config{
 		Prompt:         "taskmaster> ",
 		Stdin:          pr,
 		Stdout:         io.Discard,
 		Stderr:         io.Discard,
 		FuncIsTerminal: func() bool { return false },
-		FuncMakeRaw:    func() error { return nil },
-		FuncExitRaw:    func() error { return nil },
+		FuncMakeRaw:    raw.enter,
+		FuncExitRaw:    raw.exit,
 	})
 	if err != nil {
 		t.Fatalf("readline.NewEx: %v", err)
@@ -66,6 +66,7 @@ func newTestShell(t *testing.T) *testShell {
 	}
 	ts.sh = &Shell{
 		rl:     rl,
+		stdin:  pr,
 		events: ts.events,
 		done:   ts.done,
 		exited: make(chan struct{}),
@@ -85,6 +86,25 @@ func newTestShell(t *testing.T) *testShell {
 		ts.eof()
 	})
 	return ts
+}
+
+// fakeRawMode は、readline v1.5.1 の RawMode（utils.go）と同じく、Enter で state に書き、Exit で state を読む。
+// 排他をしないところも同じにして、raw モードの出入りが別々の goroutine から並行に呼ばれたら -race で見つかるようにする。
+type fakeRawMode struct {
+	state *int
+}
+
+func (r *fakeRawMode) enter() error {
+	r.state = new(int)
+	return nil
+}
+
+func (r *fakeRawMode) exit() error {
+	if r.state == nil {
+		return nil
+	}
+	_ = *r.state
+	return nil
 }
 
 // write は、ユーザーが 1 行打って Enter を押したのと同じ。
@@ -227,10 +247,8 @@ func TestShell_EOFSendsQuit(t *testing.T) {
 // done が閉じたときには、ループはもう events を受信していない。ここで quit を送ると、
 // 受け手のいない channel への送信で止まり、main が <-Exited() から先に進まない。
 //
-// 1 行も読ませずに done を閉じると、-race が readline の中の data race を報告する。readline v1.5.1 の
-// NewTerminal は go t.ioloop() を起動し、その goroutine の中で wg.Add(1) を呼ぶ。Close の wg.Wait との間に
-// 同期が無いので、時間を空けても報告される。1 行読ませると、ioloop から Readline() の戻り値を経て
-// このテストまで同期がつながり、報告は消える。
+// 1 行読ませてから閉じるので、2 回目の Readline() が raw モードに入ったあとに done が閉じる。
+// 見張り goroutine が rl.Close() を呼んでいたころは、ここで EnterRawMode と ExitRawMode が衝突していた（#23）。
 func TestShell_DoneWhileReading(t *testing.T) {
 	ts := newTestShell(t)
 
@@ -301,4 +319,13 @@ func TestCheckTarget(t *testing.T) {
 			t.Errorf("checkTarget(%q) = %v, want ok=%v", tt.target, err, tt.ok)
 		}
 	}
+}
+
+// TestShell_DoneBeforeAnyLine は、1 行も読ませないうちに done が閉じても、Run が戻ることを見る。
+// 起動の直後に shutdown が始まった場合に当たる。
+func TestShell_DoneBeforeAnyLine(t *testing.T) {
+	ts := newTestShell(t)
+
+	ts.closeLoop()
+	ts.waitExit(t)
 }
