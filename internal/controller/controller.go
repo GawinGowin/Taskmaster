@@ -32,6 +32,7 @@ type Controller struct {
 	byID     map[string]*process.Process
 	logger   *slog.Logger
 	sinks    map[string]*process.Sink
+	view     *process.View // 全体で 1 つ
 }
 
 // バックオフ 500 msは暫定値
@@ -47,6 +48,7 @@ func New(cfgPath string, cfg *config.Config) (*Controller, error) {
 	c.events = make(chan event, 64) // バッファ数 64 は暫定値
 	c.byID = make(map[string]*process.Process)
 	c.sinks = make(map[string]*process.Sink)
+	c.view = process.NewView()
 
 	for _, name := range c.order {
 		program := cfg.Programs[name]
@@ -82,6 +84,8 @@ func (c *Controller) Names() []string {
 }
 
 func (c *Controller) Events() chan<- event { return c.events }
+
+func (c *Controller) View() *process.View { return c.view }
 
 func (c *Controller) Done() <-chan struct{} { return c.done }
 
@@ -459,7 +463,7 @@ func (c *Controller) reload(by string) []string {
 				id := fmt.Sprintf("%s:%d", change.Name, i)
 				p, ok := c.byID[id]
 				if !ok {
-					p = process.New(&prog, change.Name, i, outSink, errSink)
+					p = process.New(&prog, change.Name, i, outSink, errSink, c.view)
 					c.byID[id] = p
 				}
 				g.procs = append(g.procs, p)
@@ -531,7 +535,7 @@ func (c *Controller) newProgramGroup(p *config.Program, name string, outSink *pr
 	pg.stdout = outSink
 	pg.stderr = errSink
 	for i := 0; i < p.Numprocs; i++ {
-		pg.procs = append(pg.procs, process.New(p, name, i, pg.stdout, pg.stderr))
+		pg.procs = append(pg.procs, process.New(p, name, i, pg.stdout, pg.stderr, c.view))
 	}
 	return &pg
 }

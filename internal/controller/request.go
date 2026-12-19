@@ -53,7 +53,14 @@ func (c *Controller) handleRequest(ev evRequest) []string {
 		ret = append(ret, errs...)
 		return ret
 	case CmdLogs: // 引数あり
-		return []string{"not implemented"}
+		if len(targets) == 0 {
+			targets = append(targets, "all")
+		}
+		ps, errs := c.resolve(targets)
+		if len(errs) > 0 {
+			return errs
+		}
+		return c.discardNotices(ps)
 	case CmdReload: // 引数無し
 		if len(targets) > 0 {
 			return []string{"reload: takes no arguments"}
@@ -218,4 +225,27 @@ func (c *Controller) restartOne(p *process.Process) (line string, acted bool) {
 		return c.startOne(p)
 	}
 	return line, acted
+}
+
+// ログ出力を設定しない program ごとに、logs に出ない旨を知らせる行を 1 つ返す。
+func (c *Controller) discardNotices(ps []*process.Process) []string {
+	var lines []string
+	seen := map[string]bool{}
+	for _, p := range ps {
+		name := p.Name()
+		if seen[name] {
+			continue
+		}
+		seen[name] = true
+		prog := c.cfg.Programs[name]
+		switch {
+		case prog.Stdout == "" && prog.Stderr == "":
+			lines = append(lines, name+": stdout and stderr are discarded")
+		case prog.Stdout == "":
+			lines = append(lines, name+": stdout is discarded")
+		case prog.Stderr == "":
+			lines = append(lines, name+": stderr is discarded")
+		}
+	}
+	return lines
 }

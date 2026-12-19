@@ -88,7 +88,7 @@ func run() error {
 		slog.String("config", *cfgPath),
 	}...)
 
-	shell, err := controller.NewShell(c.Events(), c.Done(), c.Names)
+	shell, err := controller.NewShell(c.Events(), c.Done(), c.Names, c.View())
 	if err != nil {
 		return errors.Join(fmt.Errorf("shell: %w", err), c.Close())
 	}

@@ -3,10 +3,13 @@ package controller
 import (
 	"fmt"
 	"io"
+	"os"
 	"strings"
 	"time"
 
 	"github.com/chzyer/readline"
+
+	"taskmaster/internal/process"
 )
 
 const usageText = `commands:
@@ -31,12 +34,16 @@ type Shell struct {
 	done   <-chan struct{}
 	events chan<- event
 	exited chan struct{}
+	view   *process.View
+	stdin  io.Closer
 }
 
-func NewShell(events chan<- event, done <-chan struct{}, names func() []string) (*Shell, error) {
+func NewShell(events chan<- event, done <-chan struct{}, names func() []string, view *process.View) (*Shell, error) {
 	var s Shell
-
+	// close で閉じるために自分で作る。readline に作らせると参照が手元に残らない。
+	stdin := readline.NewCancelableStdin(os.Stdin)
 	rl, err := readline.NewEx(&readline.Config{
+		Stdin:           stdin,
 		Prompt:          "taskmaster> ",
 		AutoComplete:    newCompleter(names),
 		InterruptPrompt: "^C",
@@ -46,10 +53,11 @@ func NewShell(events chan<- event, done <-chan struct{}, names func() []string) 
 		return nil, err
 	}
 	s.rl = rl
-
+	s.stdin = stdin
 	s.done = done
 	s.exited = make(chan struct{})
 	s.events = events
+	s.view = view
 	return &s, nil
 }
 
@@ -77,11 +85,11 @@ func (s *Shell) Exited() <-chan struct{} { return s.exited }
 
 func (s *Shell) Run() error {
 	defer close(s.exited)
-	defer s.rl.Close()
+	defer s.close()
 
 	go func() { // controller.Run 側の終了監視
 		<-s.done
-		s.rl.Close()
+		s.close()
 	}()
 
 	for {
@@ -136,6 +144,24 @@ func (s *Shell) Run() error {
 
 		select {
 		case r := <-reply:
+			if cmd == CmdLogs {
+				if len(r) > 0 {
+					fmt.Fprintln(s.rl.Stdout(), strings.Join(r, "\n"))
+				}
+				if hasErrorLine(r) {
+					continue
+				}
+				if err := s.follow(targets); err != nil {
+					// 追従中に shutdown が始まると、rl.Close() で Readline() が io.EOF を返す。
+					select {
+					case <-s.done:
+						return nil
+					default:
+						return err
+					}
+				}
+				continue
+			}
 			fmt.Fprintln(s.rl.Stdout(), strings.Join(r, "\n"))
 		case <-s.done:
 			return nil
@@ -146,6 +172,14 @@ func (s *Shell) Run() error {
 			return nil
 		}
 	}
+}
+
+// q で追従を抜けると readline の goroutine が stdin の Read で待ったままになり、rl.Close() が戻らないので、先に stdin を閉じる。
+func (s *Shell) close() {
+	if s.stdin != nil {
+		s.stdin.Close()
+	}
+	s.rl.Close()
 }
 
 func parseLine(argv []string) (Command, []string, error) {
