@@ -640,6 +640,37 @@ func TestReload_ReaddWhileStopping(t *testing.T) {
 	}
 }
 
+// TestReload_ReaddAfterStopped は、removed の program が STOPPED に入って byID から外れたあとに足し直しても、
+// gen が前の代から続くことを見る。gen=1 に戻ると、前の代が設定した starttime / stoptime のタイマーが新しい子に効く。
+func TestReload_ReaddAfterStopped(t *testing.T) {
+	src := yamlConfig(yamlProgram("s", sleep30, quick, stopFast))
+	l := newReloadLoop(t, src)
+	awaitState(t, l.c, "s:0", process.Running)
+	pid := pidOf(t, l.c, "s:0")
+
+	l.reload(t, yamlConfig())
+	deadline := time.Now().Add(3 * time.Second)
+	for !errors.Is(syscall.Kill(pid, 0), syscall.ESRCH) {
+		if time.Now().After(deadline) {
+			t.Fatalf("removed の子（pid %d）が 3 秒待っても終わらない", pid)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	// 子が回収されてから、ループが evExited を処理するまでの間を待つ。
+	time.Sleep(100 * time.Millisecond)
+	l.reload(t, src)
+	awaitState(t, l.c, "s:0", process.Running)
+	lines := l.finish(t)
+
+	re := mustIndexAfter(t, lines, -1, "msg=reload ")
+	stopped := mustIndexAfter(t, lines, re, "msg=transition id=s:0 from=STOPPING to=STOPPED")
+	readd := mustIndexAfter(t, lines, stopped, "msg=reload ")
+	started := mustIndexAfter(t, lines, readd, "msg=transition id=s:0 from=STOPPED to=STARTING")
+	if !hasAttr(lines[started], "gen=2") {
+		t.Errorf("足し直した s:0 の起動の行が gen=2 でない（Process を作り直している）: %s", lines[started])
+	}
+}
+
 // TestReload_BadConfigAppliesNothing は、新しい設定を使えないとき、何も適用せずに今の設定のまま続けることを見る。
 // 応答は reload: ERROR (<エラー文>) の 1 行で、ログは ERROR の msg=reload に by と err を書く。
 // 新しい設定には changed と added も入れておき、どちらも適用されないことを確かめる。

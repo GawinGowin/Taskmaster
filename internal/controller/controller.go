@@ -30,6 +30,7 @@ type Controller struct {
 	done     chan struct{}
 	shutdown bool
 	byID     map[string]*process.Process
+	retired  map[string]*process.Process // byID から外したプロセス。足し直したら使い回し、gen を前の代から続ける
 	logger   *slog.Logger
 	sinks    map[string]*process.Sink
 	view     *process.View // 全体で 1 つ
@@ -47,6 +48,7 @@ func New(cfgPath string, cfg *config.Config) (*Controller, error) {
 	c.groups = make(map[string]*ProgramGroup, len(c.order))
 	c.events = make(chan event, 64) // バッファ数 64 は暫定値
 	c.byID = make(map[string]*process.Process)
+	c.retired = make(map[string]*process.Process)
 	c.sinks = make(map[string]*process.Sink)
 	c.view = process.NewView()
 
@@ -159,7 +161,7 @@ func (c *Controller) Run(logger *slog.Logger) {
 			case process.Stopping:
 				c.to(slog.LevelInfo, p, process.Stopped, how)
 				if g, ok := c.groups[p.Name()]; !ok || !slices.Contains(g.procs, p) {
-					delete(c.byID, p.ID())
+					c.retire(p)
 				}
 				by := p.StartAfterStop()
 				if by != "" {
@@ -445,7 +447,7 @@ func (c *Controller) reload(by string) []string {
 	stopAndDelete := func(p *process.Process) {
 		c.stop(p, slog.String("by", "reload"))
 		if p.State().IsTerminal() {
-			delete(c.byID, p.ID())
+			c.retire(p)
 		}
 	}
 
@@ -463,7 +465,11 @@ func (c *Controller) reload(by string) []string {
 				id := fmt.Sprintf("%s:%d", change.Name, i)
 				p, ok := c.byID[id]
 				if !ok {
-					p = process.New(&prog, change.Name, i, outSink, errSink, c.view)
+					p, ok = c.retired[id]
+					delete(c.retired, id)
+					if !ok {
+						p = process.New(&prog, change.Name, i, outSink, errSink, c.view)
+					}
 					c.byID[id] = p
 				}
 				g.procs = append(g.procs, p)
@@ -562,6 +568,11 @@ func (c *Controller) sinkFor(path string) (*process.Sink, error) {
 	}
 	c.sinks[abs] = s
 	return s, nil
+}
+
+func (c *Controller) retire(p *process.Process) {
+	delete(c.byID, p.ID())
+	c.retired[p.ID()] = p
 }
 
 // 新しい spec を当て、state と autostart に応じて止める・起動する
