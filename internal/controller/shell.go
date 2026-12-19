@@ -101,25 +101,8 @@ func (s *Shell) Run() error {
 		switch {
 		case err == readline.ErrInterrupt: // Ctrl-C
 			continue
-		case err == io.EOF: // Ctrl-D
-			select {
-			// s.done で rl.Close() されたときも Readline() は io.EOF を返すので、Ctrl-D と区別できない。
-			// 先に s.done が閉じているかを確認し、閉じていれば CmdQuit を送らずに戻る。
-			case <-s.done:
-				return nil
-			default:
-				select {
-				case s.events <- evRequest{
-					cmd:     CmdQuit,
-					targets: nil,
-					reply:   nil,
-				}:
-				case <-s.done:
-				}
-			}
-			return nil
 		case err != nil:
-			return err
+			return s.quitOn(err)
 		}
 		argv := strings.Fields(line)
 		if len(argv) == 0 {
@@ -156,13 +139,7 @@ func (s *Shell) Run() error {
 					continue
 				}
 				if err := s.follow(targets); err != nil {
-					// 追従中に shutdown が始まると、rl.Close() で Readline() が io.EOF を返す。
-					select {
-					case <-s.done:
-						return nil
-					default:
-						return err
-					}
+					return s.quitOn(err)
 				}
 				continue
 			}
@@ -176,6 +153,23 @@ func (s *Shell) Run() error {
 			return nil
 		}
 	}
+}
+
+// done が閉じて stdin を閉じたときも io.EOF が返り、Ctrl-D と区別できないので、先に done を見る。
+func (s *Shell) quitOn(err error) error {
+	select {
+	case <-s.done:
+		return nil
+	default:
+	}
+	select {
+	case s.events <- evRequest{cmd: CmdQuit}:
+	case <-s.done:
+	}
+	if err == io.EOF {
+		return nil
+	}
+	return err
 }
 
 // close は Run の defer から、Readline() が戻ったあとに呼ぶ。

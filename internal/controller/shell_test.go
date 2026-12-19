@@ -9,6 +9,8 @@ import (
 	"time"
 
 	"github.com/chzyer/readline"
+
+	"taskmaster/internal/process"
 )
 
 // wait は、テストが止まったと判断するまでの時間。readline は端末なしでもミリ秒で応答するので、
@@ -241,6 +243,22 @@ func TestShell_EOFSendsQuit(t *testing.T) {
 	}
 }
 
+func TestShell_EOFWhileFollowingSendsQuit(t *testing.T) {
+	ts := newTestShell(t)
+	ts.sh.view = process.NewView()
+
+	ts.write(t, "logs")
+	ts.recvRequest(t).reply <- nil
+	time.Sleep(wait / 10) // follow の Readline() に入るまで待つ
+	ts.eof()
+	if req := ts.recvRequest(t); req.cmd != CmdQuit {
+		t.Errorf("cmd = %v, want CmdQuit(%v)", req.cmd, CmdQuit)
+	}
+	if err := ts.waitExit(t); err != nil {
+		t.Errorf("Run = %v, want nil", err)
+	}
+}
+
 // TestShell_DoneWhileReading は、Readline() で入力を待っている間に done が閉じたら、
 // quit を送らずに Run が戻ることを見る。
 //
@@ -276,6 +294,17 @@ func TestShell_DoneWhileWaitingReply(t *testing.T) {
 
 	ts.write(t, "status")
 	ts.recvRequest(t) // 応答は返さない
+	ts.closeLoop()
+	ts.waitExit(t)
+}
+
+func TestShell_DoneWhileFollowing(t *testing.T) {
+	ts := newTestShell(t)
+	ts.sh.view = process.NewView()
+
+	ts.write(t, "logs")
+	ts.recvRequest(t).reply <- nil
+	time.Sleep(wait / 10)
 	ts.closeLoop()
 	ts.waitExit(t)
 }

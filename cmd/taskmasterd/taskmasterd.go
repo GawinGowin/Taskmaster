@@ -93,14 +93,18 @@ func run() error {
 		return errors.Join(fmt.Errorf("shell: %w", err), c.Close())
 	}
 
-	go shell.Run()
+	shellErr := make(chan error, 1)
+	go func() { shellErr <- shell.Run() }()
 	c.Run(logger)
 	<-shell.Exited()
 
 	err = c.Close()
 	logger.LogAttrs(context.Background(), slog.LevelInfo, "exit", slog.Int("self", self))
 	if err != nil {
-		return fmt.Errorf("output: %w", err)
+		err = fmt.Errorf("output: %w", err)
 	}
-	return nil
+	if serr := <-shellErr; serr != nil {
+		err = errors.Join(fmt.Errorf("shell: %w", serr), err)
+	}
+	return err
 }
