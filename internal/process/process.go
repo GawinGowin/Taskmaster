@@ -227,13 +227,13 @@ func (p *Process) SetSpec(prog *config.Program, stdout *Sink, stderr *Sink) {
 	p.stderr = stderr
 }
 
-func envSlice(m map[string]string) []string {
+func envSlice(m map[string]config.EnvString) []string {
 	if m == nil {
 		return nil
 	}
 	out := os.Environ()
 	for k, v := range m {
-		out = append(out, k+"="+v)
+		out = append(out, k+"="+string(v))
 	}
 	return out
 }

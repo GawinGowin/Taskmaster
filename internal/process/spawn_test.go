@@ -97,7 +97,7 @@ func TestStart_EnvSameThroughSpawn(t *testing.T) {
 	prog := func(umask *int) *config.Program {
 		return &config.Program{
 			Cmd:   config.Command{"env", "-0"},
-			Env:   map[string]string{"TM_TEST_OVERRIDE": "from-config", "TM_TEST_NEW": "added\nwith newline"},
+			Env:   map[string]config.EnvString{"TM_TEST_OVERRIDE": "from-config", "TM_TEST_NEW": "added\nwith newline"},
 			Umask: umask,
 		}
 	}

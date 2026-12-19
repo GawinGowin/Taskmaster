@@ -187,17 +187,21 @@ cmd: ["/bin/echo", "hello world"]   # → ["/bin/echo", "hello world"]（2 要�
 
 ### 環境変数の展開
 
-`cmd` / `workingdir` / `stdout` / `stderr` の値で `${VAR}` が展開される（`env` の値は展開しない）。
+`cmd` / `workingdir` / `stdout` / `stderr` / `env` の値で `${VAR}` が展開される。参照先は taskmasterd 自身の環境変数。
 
 ```yaml
 cmd: "${APP_ROOT}/bin/server"       # 展開される
 cmd: ["sh", "-c", "echo $$HOME"]    # $$ はリテラルの $。子のシェルが展開する
+env:
+  PATH: "${PATH}:/opt/bin"          # taskmasterd の PATH の後ろに足す
 ```
 
 - **未定義の変数はエラー**。空文字に化けて意図しないパスを起動するより、起動前に落とす
 - 文字列形式では**展開してから空白で分割する**（シェルと同じ順）。展開結果に空白が含まれると
   引数が分かれるので、1 個の引数として渡したいならリスト形式にする
 - リスト形式では要素ごとに展開し、**展開結果を分割しない**
+- `env` の値から、同じ `env` に書いたほかのキーは参照できない。`TM_A: x` と `TM_B: "${TM_A}"` を並べても、
+  `TM_B` は taskmasterd 自身の `TM_A` の値になり、taskmasterd の環境に `TM_A` が無ければ未定義のエラーになる
 
 ### `umask` — 子にだけ効かせる
 

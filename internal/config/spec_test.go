@@ -101,7 +101,7 @@ func TestProgram_UnmarshalYAML(t *testing.T) {
 				Stoptime:     20,
 				Stdout:       "/tmp/full.stdout",
 				Stderr:       "/tmp/full.stderr",
-				Env:          map[string]string{"TM_INTERVAL": "2", "TM_NAME": "full"},
+				Env:          map[string]config.EnvString{"TM_INTERVAL": "2", "TM_NAME": "full"},
 			},
 		},
 		{
@@ -188,7 +188,7 @@ func TestProgram_UnmarshalYAML(t *testing.T) {
 			name:     "env は数値や真偽値に見えても string になる",
 			yamlFile: "valid_env", program: "p",
 			want: def(func(p *config.Program) {
-				p.Env = map[string]string{
+				p.Env = map[string]config.EnvString{
 					"PLAIN": "hello", "NUMERIC": "42", "BOOLISH": "true",
 					"QUOTED": "0755", "EMPTY": "",
 				}
