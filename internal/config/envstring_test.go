@@ -126,9 +126,9 @@ func TestEnvString_ErrorHasLine(t *testing.T) {
 	}
 }
 
-// TestProgram_EnvExpansion は展開するフィールドとしないフィールドの境界。
+// TestProgram_EnvExpansion は文字列のフィールドがどれも展開されること。
 func TestProgram_EnvExpansion(t *testing.T) {
-	t.Run("TM_ROOT が定義されていれば cmd と workingdir が展開される", func(t *testing.T) {
+	t.Run("TM_ROOT が定義されていれば cmd と workingdir と env の値が展開される", func(t *testing.T) {
 		t.Setenv("TM_ROOT", "/opt/tm")
 
 		cfg, err := config.Load(testdataPath(t, "valid_env_expansion"))
@@ -142,9 +142,8 @@ func TestProgram_EnvExpansion(t *testing.T) {
 		if string(p.Workingdir) != "/opt/tm" {
 			t.Errorf("workingdir = %q", string(p.Workingdir))
 		}
-		// env の値は展開対象外。ここを展開する実装に変えたらこのテストが赤くなる。
-		if p.Env["LITERAL"] != "${TM_ROOT}" {
-			t.Errorf("env の値が展開されている: %q", p.Env["LITERAL"])
+		if p.Env["APP_ROOT"] != "/opt/tm" {
+			t.Errorf("env[APP_ROOT] = %q", p.Env["APP_ROOT"])
 		}
 	})
 
@@ -158,6 +157,44 @@ func TestProgram_EnvExpansion(t *testing.T) {
 		}
 		if !strings.Contains(err.Error(), "TM_ROOT") {
 			t.Errorf("エラーに変数名が出ていない: %v", err)
+		}
+	})
+}
+
+// TestProgram_EnvValueRefersToDaemonEnv は env の値が taskmasterd 自身の環境だけを参照すること。
+// 同じ env の中のキーを参照させると、展開の順番と循環参照を決めなければならなくなる。
+func TestProgram_EnvValueRefersToDaemonEnv(t *testing.T) {
+	const src = "programs:\n  p:\n    cmd: /bin/true\n    env:\n      TM_A: from-config\n      TM_B: \"${TM_A}\"\n"
+
+	t.Run("taskmasterd の PATH に足せる", func(t *testing.T) {
+		t.Setenv("PATH", "/usr/bin:/bin")
+
+		cfg := mustLoad(t, "programs:\n  p:\n    cmd: /bin/true\n    env:\n      PATH: \"${PATH}:/opt/bin\"\n")
+		if got := cfg.Programs["p"].Env["PATH"]; got != "/usr/bin:/bin:/opt/bin" {
+			t.Errorf("env[PATH] = %q, want %q", got, "/usr/bin:/bin:/opt/bin")
+		}
+	})
+
+	t.Run("同じ env の前のキーではなく taskmasterd の値に展開される", func(t *testing.T) {
+		t.Setenv("TM_A", "from-daemon")
+
+		cfg := mustLoad(t, src)
+		if got := cfg.Programs["p"].Env["TM_B"]; got != "from-daemon" {
+			t.Errorf("env[TM_B] = %q, want %q", got, "from-daemon")
+		}
+	})
+
+	t.Run("同じ env にしか無いキーは未定義のエラーになる", func(t *testing.T) {
+		unsetEnv(t, "TM_A")
+
+		_, err := config.LoadFrom(strings.NewReader(src), "probe.yaml")
+		logErr(t, err)
+		if err == nil {
+			t.Fatal("taskmasterd の環境に無い TM_A を参照したのに読めてしまった")
+		}
+		// TM_B は 6 行目
+		if !strings.Contains(err.Error(), "TM_A") || !strings.Contains(err.Error(), "line 6") {
+			t.Errorf("エラーに変数名 TM_A と行番号 line 6 が出ていない: %v", err)
 		}
 	})
 }

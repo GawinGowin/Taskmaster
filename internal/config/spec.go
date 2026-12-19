@@ -194,20 +194,20 @@ func (s *Command) UnmarshalYAML(n *yaml.Node) error {
 }
 
 type Program struct {
-	Cmd          Command           `yaml:"cmd"`
-	Numprocs     int               `yaml:"numprocs"`
-	Umask        *int              `yaml:"umask"`
-	Workingdir   EnvString         `yaml:"workingdir"`
-	Autostart    bool              `yaml:"autostart"`
-	Autorestart  Autorestart       `yaml:"autorestart"`
-	Exitcodes    ExitCodes         `yaml:"exitcodes"`
-	Startretries int               `yaml:"startretries"`
-	Starttime    int               `yaml:"starttime"`
-	Stopsignal   Stopsignal        `yaml:"stopsignal"`
-	Stoptime     int               `yaml:"stoptime"`
-	Stdout       EnvString         `yaml:"stdout"`
-	Stderr       EnvString         `yaml:"stderr"`
-	Env          map[string]string `yaml:"env"`
+	Cmd          Command              `yaml:"cmd"`
+	Numprocs     int                  `yaml:"numprocs"`
+	Umask        *int                 `yaml:"umask"`
+	Workingdir   EnvString            `yaml:"workingdir"`
+	Autostart    bool                 `yaml:"autostart"`
+	Autorestart  Autorestart          `yaml:"autorestart"`
+	Exitcodes    ExitCodes            `yaml:"exitcodes"`
+	Startretries int                  `yaml:"startretries"`
+	Starttime    int                  `yaml:"starttime"`
+	Stopsignal   Stopsignal           `yaml:"stopsignal"`
+	Stoptime     int                  `yaml:"stoptime"`
+	Stdout       EnvString            `yaml:"stdout"`
+	Stderr       EnvString            `yaml:"stderr"`
+	Env          map[string]EnvString `yaml:"env"`
 }
 
 // 自前の UnmarshalYAML を書いた代償として、その範囲の未知フィールド検出が失われたため

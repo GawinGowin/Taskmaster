@@ -1,6 +1,6 @@
-# 期待: 成功 / Env は map[string]string
+# 期待: 成功 / Env の値は EnvString
 # 狙い: 数値・真偽値に見える値でも string として読めること
-#   （map[string]string なので yaml 側が文字列に寄せる）
+#   （EnvString はスカラーを書かれたままの文字列で受け取る）
 programs:
   p:
     cmd: /bin/true

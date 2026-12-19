@@ -57,7 +57,7 @@ func TestBuildCmd_EnvInheritsAndOverrides(t *testing.T) {
 	t.Setenv("TM_TEST_OVERRIDE", "from-parent")
 
 	prog := minimal()
-	prog.Env = map[string]string{"TM_TEST_OVERRIDE": "from-config", "TM_TEST_NEW": "added"}
+	prog.Env = map[string]config.EnvString{"TM_TEST_OVERRIDE": "from-config", "TM_TEST_NEW": "added"}
 
 	p := New(prog, "p", 0, nil, nil, nil)
 	cmd := p.buildCmd()
