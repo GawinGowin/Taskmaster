@@ -24,6 +24,7 @@ type Process struct {
 	name           string
 	stdout         *Sink // nil なら破棄
 	stderr         *Sink // nil なら破棄
+	view           *View
 	state          State
 	gen            uint64
 	retries        int
@@ -33,7 +34,7 @@ type Process struct {
 	startAfterStop string    // 起動予約、何によって起動予約されたかの文字列を持つ
 }
 
-func New(p *config.Program, name string, index int, stdout *Sink, stderr *Sink) *Process {
+func New(p *config.Program, name string, index int, stdout *Sink, stderr *Sink, view *View) *Process {
 	return &Process{
 		prog:   *p,
 		proc:   nil, // Start() にて設定する
@@ -41,6 +42,7 @@ func New(p *config.Program, name string, index int, stdout *Sink, stderr *Sink) 
 		name:   name,
 		stdout: stdout,
 		stderr: stderr,
+		view:   view,
 		state:  Stopped,
 		gen:    0,
 	}
@@ -130,10 +132,10 @@ func (p *Process) Start() (wait func() (*os.ProcessState, error), err error) {
 
 	p.proc = cmd.Process
 	if r1 != nil {
-		go pump(r1, p.stdout)
+		go pump(r1, p.stdout, p.view, Source{Name: p.name, Index: p.index, Pid: cmd.Process.Pid})
 	}
 	if r2 != nil {
-		go pump(r2, p.stderr)
+		go pump(r2, p.stderr, p.view, Source{Name: p.name, Index: p.index, Pid: cmd.Process.Pid, Stderr: true})
 	}
 
 	return func() (*os.ProcessState, error) {
