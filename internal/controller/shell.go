@@ -87,11 +87,8 @@ func (s *Shell) Run() error {
 	defer close(s.exited)
 	defer s.close()
 
-	// controller.Run 側の終了監視。stdin を閉じるだけにして、Readline() を io.EOF で戻らせる。
-	// rl.Close() は Readline() が戻ったあと、この goroutine の defer で呼ぶ。
-	// rl.Close() は raw モードを抜ける（RawMode.state を読む）ので、ここで呼ぶと、
-	// Readline() が raw モードに入る（同じ state に書く）のと排他なしで並ぶ（#23）。
-	// CancelableStdin.Close() は atomic のフラグと close(chan) だけなので、並行に呼んでよい。
+	// done が閉じたら stdin を閉じ、Readline() を io.EOF で戻らせる。
+	// rl.Close() は Readline() の raw モードの出入りと競合するので、ここでは呼ばず Run の defer に任せる（#23）。
 	go func() {
 		<-s.done
 		if s.stdin != nil {
