@@ -1,8 +1,10 @@
 package controller
 
 import (
+	"bytes"
 	"fmt"
 	"io"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -24,7 +26,8 @@ type testShell struct {
 	in     *io.PipeWriter // 書いた行が Readline() に届く。Close すると Readline() が io.EOF を返す（Ctrl-D と同じ）
 	events chan event     // 受信しなければ、シェルの送信はそこで止まる
 	done   chan struct{}
-	ret    chan error // Run の戻り値。Run の中で panic したら、その値を error にして入れる
+	ret    chan error  // Run の戻り値。Run の中で panic したら、その値を error にして入れる
+	out    *syncBuffer // rl.Stdout() に書かれた内容
 
 	closeDone sync.Once
 	closeIn   sync.Once
@@ -48,10 +51,11 @@ func newTestShell(t *testing.T) *testShell {
 
 	pr, pw := io.Pipe()
 	raw := &fakeRawMode{}
+	out := &syncBuffer{}
 	rl, err := readline.NewEx(&readline.Config{
 		Prompt:         "taskmaster> ",
 		Stdin:          pr,
-		Stdout:         io.Discard,
+		Stdout:         out,
 		Stderr:         io.Discard,
 		FuncIsTerminal: func() bool { return false },
 		FuncMakeRaw:    raw.enter,
@@ -66,6 +70,7 @@ func newTestShell(t *testing.T) *testShell {
 		events: make(chan event),
 		done:   make(chan struct{}),
 		ret:    make(chan error, 1),
+		out:    out,
 	}
 	ts.sh = &Shell{
 		rl:     rl,
@@ -89,6 +94,24 @@ func newTestShell(t *testing.T) *testShell {
 		ts.eof()
 	})
 	return ts
+}
+
+// syncBuffer は、readline の goroutine が書き、テストが読む bytes.Buffer。
+type syncBuffer struct {
+	mu  sync.Mutex
+	buf bytes.Buffer
+}
+
+func (b *syncBuffer) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.Write(p)
+}
+
+func (b *syncBuffer) String() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.String()
 }
 
 // fakeRawMode は、readline v1.5.1 の RawMode（utils.go）と同じく、Enter で state に書き、Exit で state を読む。
@@ -240,11 +263,56 @@ func TestShell_EOFSendsQuit(t *testing.T) {
 	ts := newTestShell(t)
 
 	ts.eof()
-	if req := ts.recvRequest(t); req.cmd != CmdQuit {
+	req := ts.recvRequest(t)
+	if req.cmd != CmdQuit {
 		t.Errorf("cmd = %v, want CmdQuit(%v)", req.cmd, CmdQuit)
 	}
+	req.reply <- nil
 	if err := ts.waitExit(t); err != nil {
 		t.Errorf("Run = %v, want nil", err)
+	}
+}
+
+// TestShell_EOFPrintsQuitReply は、Ctrl-D でも quit と同じく応答を待ち、その行を出してから戻ることを見る。
+func TestShell_EOFPrintsQuitReply(t *testing.T) {
+	ts := newTestShell(t)
+	line := "shutting down: stopping 2 processes, up to 1.0s"
+
+	ts.eof()
+	req := ts.recvRequest(t)
+	if req.reply == nil {
+		t.Fatal("reply が nil。ループは Ctrl-D の quit に応答を返せない")
+	}
+	req.reply <- []string{line}
+	ts.waitExit(t)
+	if got := ts.out.String(); !strings.Contains(got, line) {
+		t.Errorf("出力 = %q, want %q を含む", got, line)
+	}
+}
+
+// TestShell_QuitReplyAndDoneTogether は、quit の応答と done が両方用意できた状態でシェルが待ち始めても、
+// 応答の行を出すことを見る。全プロセスがもう終端状態のとき、ループは応答を返してすぐ done を閉じる。
+//
+// GOMAXPROCS を 1 にし、シェルが要求の送信で止まってからテストが受け取る。
+// こうすると、テストの goroutine はシェルに切り替わらずに応答を入れて done を閉じる。
+// シェルは両方が用意できた select に入るので、どちらを選ぶかは毎回ランダムになる。
+// テストが先に受信で待っていると、送ったシェルがそのまま応答待ちの select に入るので、この状態にならない。
+// done だけを見て戻る実装なら、20 回のうちほぼ確実にどこかで行が出ない。
+func TestShell_QuitReplyAndDoneTogether(t *testing.T) {
+	defer runtime.GOMAXPROCS(runtime.GOMAXPROCS(1))
+	line := "shutting down: stopping 0 processes, up to 0.0s"
+
+	for i := range 20 {
+		ts := newTestShell(t)
+		ts.write(t, "quit")
+		time.Sleep(wait / 50) // シェルが送信で止まるまで待つ
+		req := ts.recvRequest(t)
+		req.reply <- []string{line}
+		ts.closeLoop()
+		ts.waitExit(t)
+		if got := ts.out.String(); !strings.Contains(got, line) {
+			t.Fatalf("%d 回目: 出力 = %q, want %q を含む", i, got, line)
+		}
 	}
 }
 
@@ -256,9 +324,11 @@ func TestShell_EOFWhileFollowingSendsQuit(t *testing.T) {
 	ts.recvRequest(t).reply <- nil
 	time.Sleep(wait / 10) // follow の Readline() に入るまで待つ
 	ts.eof()
-	if req := ts.recvRequest(t); req.cmd != CmdQuit {
+	req := ts.recvRequest(t)
+	if req.cmd != CmdQuit {
 		t.Errorf("cmd = %v, want CmdQuit(%v)", req.cmd, CmdQuit)
 	}
+	req.reply <- nil
 	if err := ts.waitExit(t); err != nil {
 		t.Errorf("Run = %v, want nil", err)
 	}

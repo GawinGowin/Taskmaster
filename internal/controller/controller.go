@@ -363,7 +363,9 @@ func (c *Controller) stop(p *process.Process, attrs ...slog.Attr) {
 	}
 }
 
-func (c *Controller) beginShutdown(msg string, attrs ...slog.Attr) {
+// beginShutdown は、停止シグナルを送ったプロセスの数と、そのうち最も長い stoptime（秒）を返す。
+// すでに shutdown 中なら何もせず 0, 0 を返す。
+func (c *Controller) beginShutdown(msg string, attrs ...slog.Attr) (stopping, maxStoptime int) {
 	if c.shutdown {
 		c.logger.LogAttrs(context.Background(), slog.LevelInfo, msg,
 			slices.Concat(attrs, []slog.Attr{
@@ -371,7 +373,7 @@ func (c *Controller) beginShutdown(msg string, attrs ...slog.Attr) {
 				slog.String("reason", "already_shutting_down"),
 			})...,
 		)
-		return
+		return 0, 0
 	}
 	c.shutdown = true
 	c.logger.LogAttrs(context.Background(), slog.LevelInfo, msg,
@@ -380,9 +382,15 @@ func (c *Controller) beginShutdown(msg string, attrs ...slog.Attr) {
 		})...)
 	for _, name := range c.order {
 		for _, p := range c.groups[name].procs {
+			// stop が停止シグナルを送るのは STARTING と RUNNING だけ。前から STOPPING のものは数えない。
+			if st := p.State(); st == process.Starting || st == process.Running {
+				stopping++
+				maxStoptime = max(maxStoptime, p.Spec().Stoptime)
+			}
 			c.stop(p, slog.String("by", "shutdown"))
 		}
 	}
+	return stopping, maxStoptime
 }
 
 func (c *Controller) isAllTerminal() bool {

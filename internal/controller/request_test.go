@@ -197,17 +197,59 @@ func TestRequest_StatusErrorsAfterTable(t *testing.T) {
 }
 
 // TestRequest_Quit は、quit に応答を返したあと Run が返り、done が閉じることを見る。
+// 起動しているプロセスが無いので、停止シグナルを送った数は 0。
 func TestRequest_Quit(t *testing.T) {
 	c := newLoop(t, map[string]config.Program{"a": idle(1)})
 
 	got := request(t, c, CmdQuit)
-	if len(got) == 0 || !strings.HasPrefix(got[0], "shutting down") {
-		t.Errorf("quit = %q, want shutting down で始まる行", got)
+	if want := []string{"shutting down: stopping 0 processes, up to 0.0s"}; !slices.Equal(got, want) {
+		t.Errorf("quit = %q, want %q", got, want)
 	}
 	select {
 	case <-c.done:
 	case <-time.After(wait):
 		t.Fatalf("quit の応答から %v 待っても done が閉じない", wait)
+	}
+}
+
+// TestRequest_QuitOneProcess は、停止シグナルを送ったのが 1 つなら process を単数形にすることを見る。
+func TestRequest_QuitOneProcess(t *testing.T) {
+	c := newLoop(t, map[string]config.Program{"a": sleeper(1)})
+
+	request(t, c, CmdStart, "a")
+	got := request(t, c, CmdQuit)
+	if want := []string{"shutting down: stopping 1 process, up to 1.0s"}; !slices.Equal(got, want) {
+		t.Errorf("quit = %q, want %q", got, want)
+	}
+}
+
+// TestRequest_QuitCountsSignaled は、quit の応答が、このとき停止シグナルを送ったプロセスの数と、
+// そのうち最も長い stoptime を出すことを見る。
+//
+// slow は quit の前に stop して STOPPING に留めておく。quit はもう停止シグナルを送らないので数えず、
+// slow の stoptime（1 秒）も残り時間に入れない。fast は stoptime を 2 秒にして、最大を取っていることを見る。
+// shutdown 中の 2 回目の quit は何も送らないので、0 を返す。slow が SIGKILL で終わるまで Run は返らない。
+func TestRequest_QuitCountsSignaled(t *testing.T) {
+	fast := sleeper(2)
+	fast.Stoptime = 2
+	c := newLoop(t, map[string]config.Program{
+		"slow": stubborn(),
+		"fast": fast,
+		"idle": idle(1),
+	})
+
+	request(t, c, CmdStart, "slow", "fast")
+	request(t, c, CmdStop, "slow")
+	if got, want := request(t, c, CmdQuit), []string{"shutting down: stopping 2 processes, up to 2.0s"}; !slices.Equal(got, want) {
+		t.Errorf("quit = %q, want %q", got, want)
+	}
+	if got, want := request(t, c, CmdQuit), []string{"shutting down: stopping 0 processes, up to 0.0s"}; !slices.Equal(got, want) {
+		t.Errorf("2 回目の quit = %q, want %q", got, want)
+	}
+	select {
+	case <-c.done:
+	case <-time.After(3 * time.Second):
+		t.Fatalf("quit から 3 秒待っても Run が返らない")
 	}
 }
 

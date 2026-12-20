@@ -70,8 +70,12 @@ func (c *Controller) handleRequest(ev evRequest) []string {
 		}
 		return c.reload("shell")
 	case CmdQuit:
-		c.beginShutdown("cmd", slog.String("cmd", "quit"))
-		return []string{"shutting down"}
+		n, stoptime := c.beginShutdown("cmd", slog.String("cmd", "quit"))
+		noun := "processes"
+		if n == 1 {
+			noun = "process"
+		}
+		return []string{fmt.Sprintf("shutting down: stopping %d %s, up to %.1fs", n, noun, float64(stoptime))}
 	default:
 		return []string{"unknown command"}
 	}
