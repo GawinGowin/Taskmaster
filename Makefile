@@ -10,7 +10,7 @@ COMMIT    ?= $(shell git rev-parse --short HEAD 2>/dev/null || echo unknown)
 BUILDDATE ?= $(shell date -u +%Y-%m-%dT%H:%M:%SZ)
 LDFLAGS   := -s -w -X main.version=$(VERSION) -X main.commit=$(COMMIT) -X main.buildDate=$(BUILDDATE)
 
-.PHONY: all build test vet fmt clean FORCE
+.PHONY: all build test e2e vet fmt clean FORCE
 
 all: build
 
@@ -22,6 +22,9 @@ $(BIN_DIR)/%: FORCE
 
 test:
 	$(GO) test -race ./...
+
+e2e: build
+	python3 test/e2e.py $(E2E_ARGS)
 
 vet:
 	$(GO) vet ./...

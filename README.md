@@ -49,6 +49,10 @@ printf 'status\nquit\n' | ./_output/bin/taskmasterd -c <config.yaml>  # パイ�
 `python3 scripts/check-defense.py` は、ディフェンスで試される操作（子の kill、起動しないプロセス、大量の出力、変な入力、起動し直したあとの上キーの履歴、Ctrl-D / `quit` / SIGTERM での終了）を、
 `configs/taskmasterd.yaml` で起動した taskmasterd に擬似端末越しに打って確かめる。先に `make build` が要る。約 1 分半かかる。
 
+`make e2e` は、taskmasterd を子プロセスとして起動し、`status` の出力とイベントログで次を確かめる（`test/e2e.py`、約 1 分）。
+`configs/taskmasterd.yaml` の 12 program が全部起動すること、reload で変えていない program の pid が変わらないこと、program の追加と削除、`numprocs` だけの増減、`cmd` の変更で止めてから起動し直すこと、壊れた設定を読ませても今の設定のまま動き続けること。
+`noisy` の出力が 1 時間・1 日でどれだけディスクを使うかの試算も出す。`make e2e E2E_ARGS='resize cmd'` でシナリオを選べる。
+
 ## イベントログ
 
 taskmasterd が「何が起きたか」を `-l` のファイルに 1 行ずつ追記する。標準出力には出さないので、別の端末で `tail -f` して見る。
