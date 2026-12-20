@@ -208,52 +208,75 @@ func (s *Shell) Run() error {
 		}
 		cmd := c.cmd
 
-		reply := make(chan []string, 1)
-		select {
-		case s.events <- evRequest{
-			cmd:     cmd,
-			targets: targets,
-			reply:   reply,
-		}:
-		case <-s.done:
+		r, got := s.request(cmd, targets)
+		if !got {
+			if cmd == CmdQuit || s.loopDone() {
+				return nil
+			}
+			continue
 		}
-
-		select {
-		case r := <-reply:
-			if cmd == CmdLogs {
-				if len(r) > 0 {
-					fmt.Fprintln(s.rl.Stdout(), strings.Join(r, "\n"))
-				}
-				if hasErrorLine(r) {
-					continue
-				}
-				if err := s.follow(targets); err != nil {
-					return s.quitOn(err)
-				}
+		if cmd == CmdLogs {
+			if len(r) > 0 {
+				fmt.Fprintln(s.rl.Stdout(), strings.Join(r, "\n"))
+			}
+			if hasErrorLine(r) {
 				continue
 			}
-			fmt.Fprintln(s.rl.Stdout(), strings.Join(r, "\n"))
-		case <-s.done:
-			return nil
-		case <-time.After(replyTimeout):
-			fmt.Fprintln(s.rl.Stderr(), "reply timeout")
+			if err := s.follow(targets); err != nil {
+				return s.quitOn(err)
+			}
+			continue
 		}
+		fmt.Fprintln(s.rl.Stdout(), strings.Join(r, "\n"))
 		if cmd == CmdQuit {
 			return nil
 		}
 	}
 }
 
+// request は要求を 1 つ送り、応答を返す。応答が来ないまま done が閉じるか、replyTimeout が過ぎたら got を false にする。
+func (s *Shell) request(cmd Command, targets []string) (r []string, got bool) {
+	reply := make(chan []string, 1)
+	select {
+	case s.events <- evRequest{cmd: cmd, targets: targets, reply: reply}:
+	case <-s.done:
+		return nil, false
+	}
+
+	select {
+	case r := <-reply:
+		return r, true
+	case <-s.done:
+		// quit で全プロセスがもう終端状態なら、ループは応答を返してすぐ done を閉じる。
+		// 両方が用意できた select はどちらを選ぶか決まらないので、応答が残っていればそちらを返す。
+		select {
+		case r := <-reply:
+			return r, true
+		default:
+			return nil, false
+		}
+	case <-time.After(replyTimeout):
+		fmt.Fprintln(s.rl.Stderr(), "reply timeout")
+		return nil, false
+	}
+}
+
+func (s *Shell) loopDone() bool {
+	select {
+	case <-s.done:
+		return true
+	default:
+		return false
+	}
+}
+
 // done が閉じて stdin を閉じたときも io.EOF が返り、Ctrl-D と区別できないので、先に done を見る。
 func (s *Shell) quitOn(err error) error {
-	select {
-	case <-s.done:
+	if s.loopDone() {
 		return nil
-	default:
 	}
-	select {
-	case s.events <- evRequest{cmd: CmdQuit}:
-	case <-s.done:
+	if r, got := s.request(CmdQuit, nil); got {
+		fmt.Fprintln(s.rl.Stdout(), strings.Join(r, "\n"))
 	}
 	if err == io.EOF {
 		return nil
