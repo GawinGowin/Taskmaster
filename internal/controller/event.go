@@ -49,16 +49,6 @@ const (
 	CmdQuit
 )
 
-var availableCommand = map[string]Command{
-	"start":   CmdStart,
-	"stop":    CmdStop,
-	"restart": CmdRestart,
-	"status":  CmdStatus,
-	"logs":    CmdLogs,
-	"reload":  CmdReload,
-	"quit":    CmdQuit,
-}
-
 func (evExited) isEvent()           {}
 func (evStartTimeElapsed) isEvent() {}
 func (evStopTimeout) isEvent()      {}

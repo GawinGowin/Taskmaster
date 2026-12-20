@@ -63,9 +63,9 @@ func idle(numprocs int) config.Program {
 
 // cmdName は失敗メッセージ用に、Command をシェルで打つ名前に戻す。
 func cmdName(cmd Command) string {
-	for name, c := range availableCommand {
-		if c == cmd {
-			return name
+	for _, c := range commands {
+		if c.name != "help" && c.cmd == cmd {
+			return c.name
 		}
 	}
 	return fmt.Sprintf("Command(%d)", int(cmd))

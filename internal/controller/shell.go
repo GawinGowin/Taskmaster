@@ -12,22 +12,120 @@ import (
 	"taskmaster/internal/process"
 )
 
-const usageText = `commands:
-  start   <name>... | all   start programs
-  stop    <name>... | all   stop programs
-  restart <name>... | all   stop and start programs
-  status  [<name>...]       show program status (all if no name)
-  reload                    reread the config file and apply changes
-  logs                      follow the target log output continuously
-                            press q to return to the prompt (all if no name)
-  quit                      stop all programs and exit taskmasterd
-  help                      show this message`
+type argKind int
+
+const (
+	argNone        argKind = iota
+	argTargets             // 対象を 0 個以上
+	argSomeTargets         // 対象を 1 個以上
+	argCommand             // コマンド名を 0 個か 1 個
+)
+
+type shellCommand struct {
+	name    string
+	cmd     Command // help はループに送らないので使わない
+	args    argKind
+	argText string
+	summary string
+	detail  string
+}
+
+func (c shellCommand) takesTargets() bool {
+	return c.args == argTargets || c.args == argSomeTargets
+}
+
+func (c shellCommand) usageLine() string {
+	if c.argText == "" {
+		return c.name
+	}
+	return c.name + " " + c.argText
+}
+
+var commands = []shellCommand{
+	{
+		name: "status", cmd: CmdStatus, args: argTargets, argText: "[<target>...]",
+		summary: "show status (all processes when no target)",
+		detail: `  Show NAME, STATE, PID, UPTIME and INFO of processes (all processes when no target).
+  PID and UPTIME are shown only while the child exists (STARTING, RUNNING, STOPPING).`,
+	},
+	{
+		name: "start", cmd: CmdStart, args: argSomeTargets, argText: "<target>...",
+		summary: "start processes",
+		detail: `  Start processes that are STOPPED, EXITED or FATAL.
+  A STOPPING process starts after it reaches STOPPED.
+  <name> and all skip processes that are already started.
+  <name>:<index> reports them as an error.
+  Returns when the process enters STARTING. Use status to see if it reaches RUNNING.`,
+	},
+	{
+		name: "stop", cmd: CmdStop, args: argSomeTargets, argText: "<target>...",
+		summary: "stop processes",
+		detail: `  Send the stop signal to processes that are STARTING or RUNNING.
+  SIGKILL follows if a process does not exit within stoptime.
+  A BACKOFF process stops retrying and enters STOPPED.
+  A STOPPING process drops a pending start, if any.
+  <name> and all skip processes that have nothing to stop.
+  <name>:<index> reports them as an error.
+  Returns without waiting. Use status to see if they reach STOPPED.`,
+	},
+	{
+		name: "restart", cmd: CmdRestart, args: argSomeTargets, argText: "<target>...",
+		summary: "stop processes, then start them",
+		detail: `  Stop processes, then start them when they reach STOPPED.
+  Processes that are STOPPED, EXITED, FATAL or BACKOFF start right away.
+  Returns without waiting. Use status to see if they reach RUNNING.`,
+	},
+	{
+		name: "reload", cmd: CmdReload, args: argNone,
+		summary: "reread the config file and apply the changes",
+		detail: `  Reread the config file and apply the changes.
+  Lists added, changed, removed and resized programs, then the number of unchanged ones.
+  Only changed programs restart. Nothing is applied if the file has an error.`,
+	},
+	{
+		name: "quit", cmd: CmdQuit, args: argNone,
+		summary: "stop all processes and exit (also Ctrl-D)",
+		detail: `  Stop all processes and exit taskmasterd. Ctrl-D does the same.
+  taskmasterd exits after every process reaches STOPPED, EXITED or FATAL.`,
+	},
+	{
+		name: "logs", cmd: CmdLogs, args: argTargets, argText: "[<target>...]",
+		summary: "follow output of processes (q to go back)",
+		detail: `  Follow stdout and stderr of processes (all processes when no target).
+  Each line starts with <name>:<index>/<pid>, then | for stdout or ! for stderr.
+  Press q, Ctrl-C or Esc to go back to the prompt.
+  Output written before logs is in the output files.`,
+	},
+	{
+		name: "help", args: argCommand, argText: "[<command>]",
+		summary: "show this list, or details of <command>",
+		detail:  `  Show the list of commands, or details of <command>.`,
+	},
+}
+
+func lookupCommand(name string) (shellCommand, bool) {
+	for _, c := range commands {
+		if c.name == name {
+			return c, true
+		}
+	}
+	return shellCommand{}, false
+}
+
+func helpList() string {
+	var b strings.Builder
+	for _, c := range commands {
+		fmt.Fprintf(&b, "%-7s %-13s  %s\n", c.name, c.argText, c.summary)
+	}
+	b.WriteString("\n<target> is <name>, <name>:<index> or all")
+	return b.String()
+}
+
+func helpDetail(c shellCommand) string {
+	return c.usageLine() + "\n" + c.detail
+}
 
 const replyTimeout = 5 * time.Second
-
-func usage(w io.Writer) {
-	fmt.Fprintln(w, usageText)
-}
 
 type Shell struct {
 	rl     *readline.Instance
@@ -69,16 +167,15 @@ func newCompleter(names func() []string) *readline.PrefixCompleter {
 	args := readline.PcItemDynamic(programNames)
 	args.Children = []readline.PrefixCompleterInterface{args}
 
-	return readline.NewPrefixCompleter(
-		readline.PcItem("start", args),
-		readline.PcItem("stop", args),
-		readline.PcItem("restart", args),
-		readline.PcItem("status", args),
-		readline.PcItem("logs", args),
-		readline.PcItem("reload"),
-		readline.PcItem("quit"),
-		readline.PcItem("help"),
-	)
+	items := make([]readline.PrefixCompleterInterface, 0, len(commands))
+	for _, c := range commands {
+		if c.takesTargets() {
+			items = append(items, readline.PcItem(c.name, args))
+		} else {
+			items = append(items, readline.PcItem(c.name))
+		}
+	}
+	return readline.NewPrefixCompleter(items...)
 }
 
 func (s *Shell) Exited() <-chan struct{} { return s.exited }
@@ -108,16 +205,16 @@ func (s *Shell) Run() error {
 		if len(argv) == 0 {
 			continue
 		}
-		if argv[0] == "help" {
-			usage(s.rl.Stderr())
-			continue
-		}
-		cmd, targets, err := parseLine(argv)
+		c, targets, err := parseLine(argv)
 		if err != nil {
 			fmt.Fprintln(s.rl.Stderr(), err)
-			usage(s.rl.Stderr())
 			continue
 		}
+		if c.name == "help" {
+			s.help(targets)
+			continue
+		}
+		cmd := c.cmd
 
 		reply := make(chan []string, 1)
 		select {
@@ -181,21 +278,50 @@ func (s *Shell) close() {
 	s.rl.Close()
 }
 
-func parseLine(argv []string) (Command, []string, error) {
-	cmd, ok := availableCommand[argv[0]]
+func (s *Shell) help(args []string) {
+	if len(args) == 0 {
+		fmt.Fprintln(s.rl.Stdout(), helpList())
+		return
+	}
+	c, _ := lookupCommand(args[0]) // parseLine が名前を確かめている
+	fmt.Fprintln(s.rl.Stdout(), helpDetail(c))
+}
+
+func unknownCommand(name string) error {
+	return fmt.Errorf("%s: unknown command (type \"help\")", name)
+}
+
+// help のときは、targets にコマンド名を入れて返す。
+func parseLine(argv []string) (shellCommand, []string, error) {
+	c, ok := lookupCommand(argv[0])
 	if !ok {
-		return 0, nil, fmt.Errorf("%s: unknown command", argv[0])
+		return shellCommand{}, nil, unknownCommand(argv[0])
 	}
-	var targets []string
+	var args []string
 	if len(argv) > 1 {
-		targets = argv[1:]
+		args = argv[1:]
 	}
-	for _, t := range targets {
-		if err := checkTarget(t); err != nil {
-			return 0, nil, err
+	switch {
+	case c.args == argSomeTargets && len(args) == 0:
+		return shellCommand{}, nil, fmt.Errorf("%s: requires a target\n%s", c.name, c.usageLine())
+	case c.args == argNone && len(args) > 0:
+		return shellCommand{}, nil, fmt.Errorf("%s: takes no arguments", c.name)
+	case c.args == argCommand && len(args) > 1:
+		return shellCommand{}, nil, fmt.Errorf("%s: takes at most one argument", c.name)
+	}
+	if c.takesTargets() {
+		for _, t := range args {
+			if err := checkTarget(t); err != nil {
+				return shellCommand{}, nil, err
+			}
 		}
 	}
-	return cmd, targets, nil
+	if c.args == argCommand && len(args) == 1 {
+		if _, ok := lookupCommand(args[0]); !ok {
+			return shellCommand{}, nil, unknownCommand(args[0])
+		}
+	}
+	return c, args, nil
 }
 
 // target が all / <name> / <name>:<index> のどれかの形かを見る。
