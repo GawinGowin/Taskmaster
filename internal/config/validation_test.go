@@ -46,6 +46,18 @@ func TestProgram_Validation(t *testing.T) {
 			name:     "umask が範囲外ならエラー（8 進で書いた場合）",
 			yamlFile: "invalid_umask_octal_out_of_range", errContains: "got 512 (0o1000)",
 		},
+		{
+			name:     "env のキーに = があればエラー",
+			yamlFile: "invalid_env_key_equals", errContains: `line 8: env: invalid variable name "A=B"`,
+		},
+		{
+			name:     "env のキーが空ならエラー",
+			yamlFile: "invalid_env_key_empty", errContains: `env: invalid variable name ""`,
+		},
+		{
+			name:     "env のキーが数字で始まればエラー",
+			yamlFile: "invalid_env_key_leading_digit", errContains: `env: invalid variable name "1BAD"`,
+		},
 	}
 
 	for _, tt := range tests {
@@ -82,6 +94,16 @@ func TestProgram_ValidationBoundaries(t *testing.T) {
 		}
 		if *p.Umask != 0o777 {
 			t.Errorf("umask = %d (%O), want 511 (0o777)", *p.Umask, *p.Umask)
+		}
+	})
+
+	t.Run("env のキーは英小文字・先頭の _・2 文字目以降の数字が通る", func(t *testing.T) {
+		cfg, err := loadFile(t, "valid_env_key_names")
+		if err != nil {
+			t.Fatalf("err = %v", err)
+		}
+		if n := len(cfg.Programs["p"].Env); n != 4 {
+			t.Errorf("len(env) = %d, want 4: %#v", n, cfg.Programs["p"].Env)
 		}
 	})
 
