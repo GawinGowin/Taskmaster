@@ -34,6 +34,7 @@ type registration struct {
 	e       chan entry
 	w       io.Writer
 	dropped atomic.Int64 // e が埋まっていて捨てた行の数
+	stopped atomic.Bool
 }
 
 func NewView() *View {
@@ -83,6 +84,7 @@ func (v *View) Register(filter func(Source) bool, w io.Writer) func() {
 		defer v.mu.Unlock()
 
 		if v.reg[id] != nil {
+			v.reg[id].stopped.Store(true)
 			close(v.reg[id].e)
 		}
 		delete(v.reg, id)
@@ -109,6 +111,10 @@ func (r *registration) run() {
 			log := <-r.e
 			out, width = formatLine(log.src, log.line, width)
 			buf = append(buf, out...)
+		}
+		// 閉じた channel にも行が残るので、外したあとは読み捨てる
+		if r.stopped.Load() {
+			continue
 		}
 		_, _ = r.w.Write(buf)
 	}
