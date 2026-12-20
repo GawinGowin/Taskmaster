@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"io"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -220,13 +221,17 @@ func TestShell_BlankLineSendsNothing(t *testing.T) {
 	}
 }
 
-// TestShell_HelpStaysInShell は、help をループに送らないことを見る。
+// TestShell_HelpStaysInShell は、help と構文エラーの行をループに送らないことを見る。
 // help の文面はディスパッチ表から作れて、Controller の状態を読まないから。
 func TestShell_HelpStaysInShell(t *testing.T) {
-	ts := newTestShell(t)
+	for _, line := range []string{"help", "help start", "help foo", "quit now"} {
+		t.Run(line, func(t *testing.T) {
+			ts := newTestShell(t)
 
-	ts.write(t, "help")
-	ts.noRequest(t)
+			ts.write(t, line)
+			ts.noRequest(t)
+		})
+	}
 }
 
 // TestShell_EOFSendsQuit は、Ctrl-D で quit を 1 つ送り、Run が nil で戻ることを見る。
@@ -346,6 +351,103 @@ func TestCheckTarget(t *testing.T) {
 		err := checkTarget(tt.target)
 		if (err == nil) != tt.ok {
 			t.Errorf("checkTarget(%q) = %v, want ok=%v", tt.target, err, tt.ok)
+		}
+	}
+}
+
+func TestParseLine(t *testing.T) {
+	tests := []struct {
+		line    string
+		wantErr string
+		want    string   // エラーが無いときのエントリの名前
+		args    []string // エラーが無いときの対象。help ではコマンド名
+	}{
+		{line: "foo", wantErr: `foo: unknown command (type "help")`},
+		{line: "start", wantErr: "start: requires a target\nstart <target>..."},
+		{line: "stop", wantErr: "stop: requires a target\nstop <target>..."},
+		{line: "restart", wantErr: "restart: requires a target\nrestart <target>..."},
+		{line: "reload now", wantErr: "reload: takes no arguments"},
+		{line: "quit now", wantErr: "quit: takes no arguments"},
+		{line: "start :0", wantErr: `":0": missing program name`},
+		{line: "start workers:", wantErr: `"workers:": missing index after ':'`},
+		{line: "start workers:x", wantErr: `"workers:x": index must be a non-negative integer`},
+		{line: "start all:0", wantErr: `"all:0": all does not take an index`},
+		{line: "status nginx:x", wantErr: `"nginx:x": index must be a non-negative integer`},
+		{line: "help foo", wantErr: `foo: unknown command (type "help")`},
+		{line: "help start stop", wantErr: "help: takes at most one argument"},
+		{line: "help workers:x", wantErr: `workers:x: unknown command (type "help")`},
+		{line: "status", want: "status"},
+		{line: "logs", want: "logs"},
+		{line: "reload", want: "reload"},
+		{line: "quit", want: "quit"},
+		{line: "start workers:2 all", want: "start", args: []string{"workers:2", "all"}},
+		{line: "help", want: "help"},
+		{line: "help start", want: "help", args: []string{"start"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.line, func(t *testing.T) {
+			c, args, err := parseLine(strings.Fields(tt.line))
+			if tt.wantErr != "" {
+				if err == nil || err.Error() != tt.wantErr {
+					t.Fatalf("err = %v, want %q", err, tt.wantErr)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("err = %v, want nil", err)
+			}
+			if c.name != tt.want {
+				t.Errorf("name = %q, want %q", c.name, tt.want)
+			}
+			if !slices.Equal(args, tt.args) {
+				t.Errorf("args = %q, want %q", args, tt.args)
+			}
+		})
+	}
+}
+
+// TestHelpText は、一覧と help start / help logs の文面が wiki の Shell-Commands.md の help の節と同じであることを見る。
+func TestHelpText(t *testing.T) {
+	wantList := `status  [<target>...]  show status (all processes when no target)
+start   <target>...    start processes
+stop    <target>...    stop processes
+restart <target>...    stop processes, then start them
+reload                 reread the config file and apply the changes
+quit                   stop all processes and exit (also Ctrl-D)
+logs    [<target>...]  follow output of processes (q to go back)
+help    [<command>]    show this list, or details of <command>
+
+<target> is <name>, <name>:<index> or all`
+	if got := helpList(); got != wantList {
+		t.Errorf("helpList() =\n%s\nwant\n%s", got, wantList)
+	}
+
+	details := map[string]string{
+		"start": `start <target>...
+  Start processes that are STOPPED, EXITED or FATAL.
+  A STOPPING process starts after it reaches STOPPED.
+  <name> and all skip processes that are already started.
+  <name>:<index> reports them as an error.
+  Returns when the process enters STARTING. Use status to see if it reaches RUNNING.`,
+		"logs": `logs [<target>...]
+  Follow stdout and stderr of processes (all processes when no target).
+  Each line starts with <name>:<index>/<pid>, then | for stdout or ! for stderr.
+  Press q, Ctrl-C or Esc to go back to the prompt.
+  Output written before logs is in the output files.`,
+	}
+	for name, want := range details {
+		c, ok := lookupCommand(name)
+		if !ok {
+			t.Fatalf("%s が表に無い", name)
+		}
+		if got := helpDetail(c); got != want {
+			t.Errorf("help %s =\n%s\nwant\n%s", name, got, want)
+		}
+	}
+
+	for _, c := range commands {
+		if c.detail == "" {
+			t.Errorf("%s に詳細が無い", c.name)
 		}
 	}
 }
