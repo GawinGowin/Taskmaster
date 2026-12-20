@@ -55,7 +55,7 @@ func (c *ExitCodes) UnmarshalYAML(n *yaml.Node) error {
 			xs = append(xs, x)
 		}
 		slices.Sort(xs)
-		*c = xs
+		*c = slices.Compact(xs)
 		return nil
 	}
 	// SequenceNode 以外
@@ -273,6 +273,7 @@ func (s *Program) UnmarshalYAML(n *yaml.Node) error {
 	return nil
 }
 
+// Change の Added は OldNumprocs が 0、Removed は NewNumprocs が 0。適用する側は前後の numprocs だけで対象の index を決める。
 type Change struct {
 	Name        string
 	Kind        ChangeKind
@@ -321,35 +322,21 @@ func (k ChangeKind) String() string {
 func Diff(old *Config, new *Config) []Change {
 	changes := []Change{}
 	for p, v := range new.Programs {
-		cOld := old.Programs[p]
-		cNew := new.Programs[p]
-		cOld.Numprocs = 0
-		cNew.Numprocs = 0
-		if _, ok := old.Programs[p]; !ok {
-			changes = append(changes, Change{
-				Name:        p,
-				Kind:        Added,
-				OldNumprocs: 0,
-				NewNumprocs: v.Numprocs,
-			})
-		} else {
-			var kind ChangeKind
-			if reflect.DeepEqual(cOld, cNew) {
-				if old.Programs[p].Numprocs != new.Programs[p].Numprocs {
-					kind = Resized
-				} else {
-					kind = Unchanged
-				}
-			} else {
-				kind = Changed
-			}
-			changes = append(changes, Change{
-				Name:        p,
-				Kind:        kind,
-				OldNumprocs: old.Programs[p].Numprocs,
-				NewNumprocs: new.Programs[p].Numprocs,
-			})
+		o, ok := old.Programs[p]
+		if !ok {
+			changes = append(changes, Change{Name: p, Kind: Added, OldNumprocs: 0, NewNumprocs: v.Numprocs})
+			continue
 		}
+		kind := Changed
+		cOld, cNew := o, v
+		cOld.Numprocs, cNew.Numprocs = 0, 0
+		if reflect.DeepEqual(cOld, cNew) {
+			kind = Unchanged
+			if o.Numprocs != v.Numprocs {
+				kind = Resized
+			}
+		}
+		changes = append(changes, Change{Name: p, Kind: kind, OldNumprocs: o.Numprocs, NewNumprocs: v.Numprocs})
 	}
 	for p, v := range old.Programs {
 		if _, ok := new.Programs[p]; !ok {

@@ -19,6 +19,8 @@ func TestExitCodes_UnmarshalYAML(t *testing.T) {
 	}{
 		{name: "スカラーは単一要素のリストになる", yaml: "0", want: config.ExitCodes{0}},
 		{name: "複数要素のリスト", yaml: "[0, 2]", want: config.ExitCodes{0, 2}},
+		{name: "昇順に並べ替える", yaml: "[2, 0]", want: config.ExitCodes{0, 2}},
+		{name: "重複を除く", yaml: "[0, 2, 0]", want: config.ExitCodes{0, 2}},
 		{name: "マッピング", yaml: "{a: 1}", wantErr: true},
 		{name: "int 変換不可能", yaml: "abc", wantErr: true},
 		{name: "空文字", yaml: `""`, wantErr: true},
