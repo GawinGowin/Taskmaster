@@ -32,6 +32,9 @@ make build                                  # _output/bin/taskmasterd
   `mise` を通さないときは `TM_ROOT=$PWD ./_output/bin/taskmasterd -c configs/taskmasterd.yaml`
 - `configs/minimal.yaml` — `./logs/` に書く最小例
 
+`python3 scripts/check-defense.py` は、ディフェンスで試される操作（子の kill、起動しないプロセス、大量の出力、変な入力、Ctrl-D / `quit` / SIGTERM での終了）を、
+`configs/taskmasterd.yaml` で起動した taskmasterd に擬似端末越しに打って確かめる。先に `make build` が要る。約 1 分半かかる。
+
 ## イベントログ
 
 taskmasterd が「何が起きたか」を `-l` のファイルに 1 行ずつ追記する。標準出力には出さないので、別の端末で `tail -f` して見る。
