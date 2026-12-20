@@ -1,0 +1,10 @@
+# 期待: 成功
+# 狙い: 英小文字・先頭の _・2 文字目以降の数字は変数名として通ること
+programs:
+  p:
+    cmd: /bin/true
+    env:
+      lower: a
+      _LEADING: b
+      A1: c
+      _: d

@@ -261,6 +261,9 @@ func (s *Program) UnmarshalYAML(n *yaml.Node) error {
 	if p.Stoptime < 0 {
 		return fmt.Errorf("line %d: stoptime must be >= 0, got %d", n.Line, p.Stoptime)
 	}
+	if err := validateEnvKeys(n); err != nil {
+		return err
+	}
 	if len(p.Env) == 0 { // env: {} と config に記載したとき nil とする
 		p.Env = nil
 	}
@@ -271,6 +274,34 @@ func (s *Program) UnmarshalYAML(n *yaml.Node) error {
 	}
 	*s = Program(p)
 	return nil
+}
+
+// 子に渡すときは "KEY=value" に連結するので、"A=B" をキーにすると子からは A=B=value（A の値が B=value）に見える
+func validateEnvKeys(n *yaml.Node) error {
+	for i := 0; i+1 < len(n.Content); i += 2 {
+		if n.Content[i].Value != "env" || n.Content[i+1].Kind != yaml.MappingNode {
+			continue
+		}
+		m := n.Content[i+1]
+		for j := 0; j+1 < len(m.Content); j += 2 {
+			if k := m.Content[j]; !isEnvName(k.Value) {
+				return fmt.Errorf("line %d: env: invalid variable name %q (use letters, digits and '_', not starting with a digit)", k.Line, k.Value)
+			}
+		}
+	}
+	return nil
+}
+
+func isEnvName(s string) bool {
+	if s == "" || s[0] >= '0' && s[0] <= '9' {
+		return false
+	}
+	for _, b := range []byte(s) {
+		if !(b >= 'a' && b <= 'z' || b >= 'A' && b <= 'Z' || b >= '0' && b <= '9' || b == '_') {
+			return false
+		}
+	}
+	return true
 }
 
 // Change の Added は OldNumprocs が 0、Removed は NewNumprocs が 0。適用する側は前後の numprocs だけで対象の index を決める。
