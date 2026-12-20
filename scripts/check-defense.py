@@ -26,6 +26,7 @@ import sys
 import tempfile
 import termios
 import time
+import traceback
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BIN = os.path.join(ROOT, "_output/bin/taskmasterd")
@@ -172,7 +173,10 @@ def main_session(logdir):
         st, _ = s.status()
         for pid_of, label in (("healthy:0", "SIGKILL、unexpected"), ("healthy:1", "SIGTERM で 143、unexpected"), ("reaper:0", "SIGKILL、always")):
             check(f"{pid_of} を kill すると起動し直す（{label}）", st[pid_of][1] not in ("-", killed[pid_of]), f"{killed[pid_of]} -> {st[pid_of]}")
-        check("oneshot:0 を kill しても起動し直さない（autorestart: never）", st["oneshot:0"][0] == "EXITED", str(st["oneshot:0"]))
+        # oneshot は kill しなくても約 8 秒で 0 終了して EXITED になるので、SIGKILL で終わった行まで見る
+        by_kill = [l for l in s.log_lines() if "id=oneshot:0 from=RUNNING to=EXITED" in l and "signal=9" in l]
+        check("oneshot:0 を kill しても起動し直さない（autorestart: never）",
+              killed["oneshot:0"] != "-" and bool(by_kill) and st["oneshot:0"][0] == "EXITED", f"{killed['oneshot:0']} -> {st['oneshot:0']}")
 
         # FATAL から start で戻る
         check("earlyexit が FATAL になっている", st["earlyexit:0"][0] == "FATAL", str(st["earlyexit:0"]))
@@ -190,7 +194,7 @@ def main_session(logdir):
         stops = [i for i, l in enumerate(lines) if re.search(r"id=healthy:\d from=RUNNING to=STOPPING", l)]
         check("stop healthy で 2 本とも STOPPED のまま", all(st[f"healthy:{i}"][0] == "STOPPED" for i in (0, 1)))
         check("stop healthy の停止の行に by=shell が出る", len(stops) >= 2 and all("by=shell" in lines[i] for i in stops[-2:]))
-        check("stop healthy のあと起動し直さない", not [l for l in lines[stops[-1]:] if re.search(r"id=healthy:\d from=STOPPED to=STARTING", l)])
+        check("stop healthy のあと起動し直さない", bool(stops) and not [l for l in lines[stops[-1]:] if re.search(r"id=healthy:\d from=STOPPED to=STARTING", l)])
 
         # start / restart で healthy の pid だけが変わる
         before = {k: st[k][1] for k in STABLE}
@@ -242,13 +246,23 @@ def exit_session(logdir, how):
         s.kill_if_running()
 
 
+def run_session(name, fn, *args):
+    """status の表が崩れたときの KeyError なども FAIL 1 つにして、次のセッションに進む。"""
+    try:
+        fn(*args)
+    except Exception:
+        check(f"{name} が最後まで進む", False, traceback.format_exc().strip().splitlines()[-1])
+        traceback.print_exc()
+
+
 def main():
     if not os.path.exists(BIN):
         sys.exit(f"{BIN} が無い。先に make build を実行する")
     logdir = tempfile.mkdtemp(prefix="check-defense-")
-    main_session(logdir)
-    exit_session(logdir, "Ctrl-D")
-    exit_session(logdir, "SIGTERM")
+    print(f"イベントログ: {logdir}", flush=True)
+    run_session("1 回目（kill・start・変な入力・大量出力・quit）", main_session, logdir)
+    run_session("2 回目（Ctrl-D）", exit_session, logdir, "Ctrl-D")
+    run_session("3 回目（SIGTERM）", exit_session, logdir, "SIGTERM")
     failed = results.count(False)
     print(f"\n{len(results) - failed}/{len(results)} PASS。イベントログ: {logdir}")
     sys.exit(1 if failed else 0)
