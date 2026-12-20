@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -143,6 +144,7 @@ func NewShell(events chan<- event, done <-chan struct{}, names func() []ProgramN
 	rl, err := readline.NewEx(&readline.Config{
 		Stdin:           stdin,
 		Prompt:          "taskmaster> ",
+		HistoryFile:     historyFile(),
 		AutoComplete:    newCompleter(names),
 		InterruptPrompt: "^C",
 		EOFPrompt:       "quit",
@@ -157,6 +159,15 @@ func NewShell(events chan<- event, done <-chan struct{}, names func() []ProgramN
 	s.events = events
 	s.view = view
 	return &s, nil
+}
+
+// $HOME が取れなければ空を返し、履歴はメモリにだけ持つ。
+func historyFile() string {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return ""
+	}
+	return filepath.Join(home, ".taskmaster_history")
 }
 
 func (s *Shell) Exited() <-chan struct{} { return s.exited }
