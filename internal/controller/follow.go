@@ -34,10 +34,11 @@ func followPrompt(targets []string) string {
 }
 
 // 追従している間に readline の FuncFilterInputRune に渡す関数。
-// 追従をやめるキー（q、Ctrl-C、Esc）は Enter に置き換えて Readline() を戻らせ、ほかのキーは捨てる。
+// 追従をやめるキー（q、Ctrl-C）は Enter に置き換えて Readline() を戻らせ、ほかのキーは捨てる。
+// Esc は readline の端末の層がエスケープシーケンスの始まりとして取り込み、このフィルタまで届かない。
 func followKey(r rune) (rune, bool) {
 	switch r {
-	case 'q', readline.CharInterrupt, readline.CharEsc:
+	case 'q', readline.CharInterrupt:
 		return readline.CharEnter, true
 	case 0:
 		// rl.Close() で端末の読み取りが終わると、readline は 0 を渡し続ける。

@@ -352,6 +352,8 @@ func TestView_Unregister(t *testing.T) {
 
 // TestView_UnregisterWhileStalled は、宛先の Write が戻らなくても、登録を外す関数が戻ることを見る。
 // シェルは q で戻るときにこれを呼ぶ。attach では、読むのをやめたクライアントを外すときにも呼ぶ。
+// 外す前に channel にたまっていた行は、宛先が動き出しても書かない（q で戻ったあとのプロンプトに出さない）。
+// すでに Write に入っていた 1 回分は止められないので、宛先に届く。
 func TestView_UnregisterWhileStalled(t *testing.T) {
 	v := NewView()
 	rec := newGatedRecorder()
@@ -363,6 +365,12 @@ func TestView_UnregisterWhileStalled(t *testing.T) {
 
 	within(t, "宛先が止まっている登録の解除", unreg)
 	within(t, "外した後の Write", func() { v.Write(srcWeb, []byte("after\n")) })
+
+	rec.open()
+	time.Sleep(50 * time.Millisecond)
+	if got := rec.lines(); !slices.Equal(got, []string{"web:0/1 | first"}) {
+		t.Errorf("外す前にたまっていた行を宛先に書いた: %q", got)
+	}
 }
 
 // TestView_ConcurrentWriters は、複数の pump が同時に Write しても、行が欠けず、

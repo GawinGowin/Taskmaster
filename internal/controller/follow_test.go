@@ -11,7 +11,7 @@ import (
 // TestFollowKey は、logs の追従中に readline の FuncFilterInputRune に渡す関数が、
 // 押されたキーをどう選り分けるかを見る。
 //
-// 追従をやめるキー（q、Ctrl-C、Esc）は Enter に置き換えて Readline() を戻らせる。
+// 追従をやめるキー（q、Ctrl-C）は Enter に置き換えて Readline() を戻らせる。
 // それ以外は false を返して捨てる。Ctrl-D を通すと Readline() が io.EOF を返し、シェルが quit を送ってしまう。
 // Enter を通すと、空の行で Readline() が戻り、追従をやめるキーが増える。
 // 矢印キーは、readline の端末の層で CharPrev などに置き換わってからフィルタに届く。
@@ -23,7 +23,6 @@ func TestFollowKey(t *testing.T) {
 	}{
 		{"q", 'q', true},
 		{"Ctrl-C", readline.CharInterrupt, true},
-		{"Esc", readline.CharEsc, true},
 		{"Ctrl-D", readline.CharDelete, false},
 		{"Enter", readline.CharEnter, false},
 		{"大文字の Q", 'Q', false},
