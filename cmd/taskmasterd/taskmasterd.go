@@ -74,12 +74,17 @@ func run() error {
 	if err != nil {
 		return fmt.Errorf("log file: %w", err)
 	}
+	defer logfile.Close()
 	c, err := controller.New(*cfgPath, cfg)
 	if err != nil {
 		return err
 	}
-	defer logfile.Close()
 	logger := slog.New(slog.NewTextHandler(logfile, nil))
+
+	shell, err := controller.NewShell(c.Events(), c.Done(), c.Names, c.View())
+	if err != nil {
+		return errors.Join(fmt.Errorf("shell: %w", err), c.Close())
+	}
 
 	self := os.Getpid()
 	logger.LogAttrs(context.Background(), slog.LevelInfo, "startup", []slog.Attr{
@@ -87,11 +92,6 @@ func run() error {
 		slog.String("version", version),
 		slog.String("config", *cfgPath),
 	}...)
-
-	shell, err := controller.NewShell(c.Events(), c.Done(), c.Names, c.View())
-	if err != nil {
-		return errors.Join(fmt.Errorf("shell: %w", err), c.Close())
-	}
 
 	shellErr := make(chan error, 1)
 	go func() { shellErr <- shell.Run() }()
