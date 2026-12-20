@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"syscall"
 	"testing"
 	"time"
@@ -19,7 +20,7 @@ import (
 
 // reload のテストは、設定ファイルを一時ディレクトリに書き、Controller にそのパスを渡して始める。
 // 設定を書き換えてから、シェルの reload（CmdReload の要求）か SIGHUP（evSignal）を送る。
-// イベントログを書くのは Run の goroutine だけなので、ログは Run が返ってから読む。
+// イベントログは lockedBuffer に書くので、Run の途中でも読める。
 
 // 設定の YAML を組み立てる部品。program のフィールドは 1 行ずつ渡す。
 const (
@@ -52,7 +53,25 @@ func yamlProgram(name string, fields ...string) string {
 type reloadLoop struct {
 	c    *Controller
 	path string
-	log  *bytes.Buffer
+	log  *lockedBuffer
+}
+
+// lockedBuffer は、Run の goroutine が書くイベントログを、テストの goroutine から読めるようにする。
+type lockedBuffer struct {
+	mu  sync.Mutex
+	buf bytes.Buffer
+}
+
+func (b *lockedBuffer) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.Write(p)
+}
+
+func (b *lockedBuffer) lines() []string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return logLines(&b.buf)
 }
 
 // newReloadLoop は、src を設定ファイルに書いて Load し、そのパスで Controller を作って Run を始める。
@@ -69,7 +88,7 @@ func newReloadLoop(t *testing.T, src string) *reloadLoop {
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}
-	var buf bytes.Buffer
+	var buf lockedBuffer
 	runLoop(t, c, slog.New(slog.NewTextHandler(&buf, nil)))
 	return &reloadLoop{c: c, path: path, log: &buf}
 }
@@ -93,7 +112,20 @@ func (l *reloadLoop) reload(t *testing.T, src string) []string {
 func (l *reloadLoop) finish(t *testing.T) []string {
 	t.Helper()
 	quitAndWait(t, l.c, 3*time.Second)
-	return logLines(l.log)
+	return l.log.lines()
+}
+
+// awaitLog は、substr を含む行がイベントログに出るまで 3 秒まで待つ。
+// status から見えない変化（byID から retired に移ったか）を、その変化と同じイベントで書く行で待つ。
+func (l *reloadLoop) awaitLog(t *testing.T, substr string) {
+	t.Helper()
+	deadline := time.Now().Add(3 * time.Second)
+	for indexAfter(l.log.lines(), -1, substr) < 0 {
+		if time.Now().After(deadline) {
+			t.Fatalf("3 秒待っても %q の行がイベントログに出ない\n%s", substr, strings.Join(l.log.lines(), "\n"))
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
 }
 
 // send は、イベントを 1 つループに送る。SIGHUP をこのテストのプロセスに送らずに、ループが受けたときの動きを見る。
@@ -318,7 +350,7 @@ func TestReload_WhileShuttingDown(t *testing.T) {
 	case <-time.After(3 * time.Second):
 		t.Fatal("quit から 3 秒待っても Run が返らない")
 	}
-	lines := logLines(l.log)
+	lines := l.log.lines()
 
 	sig := mustIndexAfter(t, lines, -1, "msg=signal signal=1")
 	for _, attr := range []string{"action=ignore", "reason=already_shutting_down"} {
@@ -646,18 +678,10 @@ func TestReload_ReaddAfterStopped(t *testing.T) {
 	src := yamlConfig(yamlProgram("s", sleep30, quick, stopFast))
 	l := newReloadLoop(t, src)
 	awaitState(t, l.c, "s:0", process.Running)
-	pid := pidOf(t, l.c, "s:0")
 
 	l.reload(t, yamlConfig())
-	deadline := time.Now().Add(3 * time.Second)
-	for !errors.Is(syscall.Kill(pid, 0), syscall.ESRCH) {
-		if time.Now().After(deadline) {
-			t.Fatalf("removed の子（pid %d）が 3 秒待っても終わらない", pid)
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
-	// 子が回収されてから、ループが evExited を処理するまでの間を待つ。
-	time.Sleep(100 * time.Millisecond)
+	// STOPPED への遷移の行は、byID から retired に移すのと同じ evExited の処理で書かれる。
+	l.awaitLog(t, "msg=transition id=s:0 from=STOPPING to=STOPPED")
 	l.reload(t, src)
 	awaitState(t, l.c, "s:0", process.Running)
 	lines := l.finish(t)
@@ -668,6 +692,44 @@ func TestReload_ReaddAfterStopped(t *testing.T) {
 	started := mustIndexAfter(t, lines, readd, "msg=transition id=s:0 from=STOPPED to=STARTING")
 	if !hasAttr(lines[started], "gen=2") {
 		t.Errorf("足し直した s:0 の起動の行が gen=2 でない（Process を作り直している）: %s", lines[started])
+	}
+}
+
+// TestReload_ReaddAfterTerminal は、EXITED / FATAL のまま消した program を autostart: false で足し直すと、
+// status が作ったばかりのプロセスと同じ STOPPED と not started を出すことを見る。
+// 消したプロセスを状態ごと使い回すと、直した cmd で足し直しても、前の代の FATAL と起動失敗の文言が残る。
+// gen は前の代から続くので、start すると gen=2 で起動する。
+func TestReload_ReaddAfterTerminal(t *testing.T) {
+	tests := []struct {
+		name  string
+		field string
+		state process.State
+	}{
+		{name: "EXITED", field: noop, state: process.Exited},
+		{name: "FATAL", field: `cmd: ["/nonexistent"]`, state: process.Fatal},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			l := newReloadLoop(t, yamlConfig(yamlProgram("app", tt.field, quick, "startretries: 0")))
+			awaitState(t, l.c, "app:0", tt.state)
+
+			l.reload(t, yamlConfig())
+			l.reload(t, yamlConfig(yamlProgram("app", sleep30, quick, stopFast, manual)))
+			got := request(t, l.c, CmdStatus, "app")
+			if len(got) != 2 || !slices.Equal(strings.Fields(got[1]), []string{"app:0", "STOPPED", "-", "-", "not", "started"}) {
+				t.Errorf("足し直した app の status = %q, want app:0 STOPPED - - not started", got)
+			}
+
+			request(t, l.c, CmdStart, "app")
+			awaitState(t, l.c, "app:0", process.Running)
+			lines := l.finish(t)
+
+			readd := mustIndexAfter(t, lines, mustIndexAfter(t, lines, -1, "msg=reload "), "msg=reload ")
+			started := mustIndexAfter(t, lines, readd, "msg=transition id=app:0 from=STOPPED to=STARTING")
+			if !hasAttr(lines[started], "gen=2") {
+				t.Errorf("足し直した app:0 の起動の行が gen=2 でない: %s", lines[started])
+			}
+		})
 	}
 }
 

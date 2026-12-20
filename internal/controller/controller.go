@@ -467,7 +467,9 @@ func (c *Controller) reload(by string) []string {
 				if !ok {
 					p, ok = c.retired[id]
 					delete(c.retired, id)
-					if !ok {
+					if ok {
+						p.Renew()
+					} else {
 						p = process.New(&prog, change.Name, i, outSink, errSink, c.view)
 					}
 					c.byID[id] = p

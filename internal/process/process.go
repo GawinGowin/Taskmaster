@@ -220,6 +220,15 @@ func (p *Process) SetStartAfterStop(by string) {
 	p.startAfterStop = by
 }
 
+// 設定から消したプロセスを足し直すときに、作ったばかりと同じ状態に戻す。gen は続ける
+func (p *Process) Renew() {
+	p.state = Stopped
+	p.retries = 0
+	p.started = time.Time{}
+	p.stopped = time.Time{}
+	p.spawnErr = ""
+}
+
 // reload からのみ呼び出す
 func (p *Process) SetSpec(prog *config.Program, stdout *Sink, stderr *Sink) {
 	p.prog = *prog
