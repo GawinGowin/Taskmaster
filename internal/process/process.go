@@ -220,7 +220,7 @@ func (p *Process) SetStartAfterStop(by string) {
 	p.startAfterStop = by
 }
 
-// 設定から消したプロセスを足し直すときに、作ったばかりと同じ状態に戻す。gen は続ける
+// reload で retired から戻すときだけ呼ぶ。gen と最後の pid は残し、ほかを作ったばかりと同じ状態に戻す
 func (p *Process) Renew() {
 	p.state = Stopped
 	p.retries = 0

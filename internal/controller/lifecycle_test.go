@@ -28,7 +28,7 @@ func TestExited_BeforeStartTimeElapsed(t *testing.T) {
 	send(t, l.c, evExited{id: "app:0", gen: 1, ps: cmd.ProcessState, when: time.Now().Add(30 * time.Second)})
 	awaitState(t, l.c, "app:0", process.Exited)
 
-	// 本物の sleep はまだ動いているので止める。その evExited は EXITED のときに届くので、ループは何もしない。
+	// 本物の sleep はまだ動いているので止める。その evExited は EXITED のときに届くので遷移は起きず、終了時刻だけが上書きされる。
 	if err := syscall.Kill(pid, syscall.SIGKILL); err != nil {
 		t.Fatal(err)
 	}
