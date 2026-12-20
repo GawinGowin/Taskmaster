@@ -117,12 +117,18 @@ func TestDiff(t *testing.T) {
 			},
 		},
 
-		// 次の 3 つは DeepEqual が「違う」と判定しうるが意味は同じ書き方。
+		// 次の 4 つは DeepEqual が「違う」と判定しうるが意味は同じ書き方。
 		// パースの時点でそろえているので、比較の側では特別扱いせずに unchanged になる。
 		{
 			name: "exitcodes の並びが違うだけなら unchanged",
 			old:  "programs:\n  a:\n    cmd: /bin/true\n    exitcodes: [0, 2]\n",
 			new:  "programs:\n  a:\n    cmd: /bin/true\n    exitcodes: [2, 0]\n",
+			want: []config.Change{{Name: "a", Kind: config.Unchanged, OldNumprocs: 1, NewNumprocs: 1}},
+		},
+		{
+			name: "exitcodes の重複を除いただけなら unchanged",
+			old:  "programs:\n  a:\n    cmd: /bin/true\n    exitcodes: [0, 0]\n",
+			new:  "programs:\n  a:\n    cmd: /bin/true\n",
 			want: []config.Change{{Name: "a", Kind: config.Unchanged, OldNumprocs: 1, NewNumprocs: 1}},
 		},
 		{
