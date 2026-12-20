@@ -22,7 +22,17 @@ make build                                  # _output/bin/taskmasterd
 |---|---|
 | `-c <path>` | 設定ファイル（既定 `taskmasterd.yaml`） |
 | `-l <path>` | イベントログのファイル（既定 `taskmasterd.log`、カレントディレクトリ）。追記で開き、開けなければ子を 1 つも起動せずに終了する |
+| `-noshell` | 制御シェルを出さない。SIGINT / SIGTERM を受けるまで監視を続ける |
 | `-V` | バージョンを表示して終了 |
+
+制御シェルは stdin を読み、読み切ったら Ctrl-D と同じく `quit` で終了する。
+そのため、`< /dev/null`、`nohup`、スクリプトの中の `&` のように stdin が空のまま起動すると、子を起動した直後に全部止めて終わる。
+端末を持たずに監視を続けるときは `-noshell` を付ける。
+
+```sh
+./_output/bin/taskmasterd -noshell -c <config.yaml> < /dev/null &   # 止めるときは kill -TERM <pid>
+printf 'status\nquit\n' | ./_output/bin/taskmasterd -c <config.yaml>  # パイプでコマンドを流すと、読み切った時点で終わる
+```
 
 制御シェルで打った行は `$HOME/.taskmaster_history` に 1 行ずつ追記する。taskmasterd を起動し直しても、前回までに打った行を上下キーで出せる。
 空の行と、直前と同じ行は書かない。起動したときにファイルが 500 行を超えていれば、新しいほうの 500 行に切り詰める。

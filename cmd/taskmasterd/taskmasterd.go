@@ -17,6 +17,7 @@ var (
 	cfgPath     = flag.String("c", "taskmasterd.yaml", "path to config file")
 	logPath     = flag.String("l", "taskmasterd.log", "path to event log file")
 	showVersion = flag.Bool("V", false, "print version and exit")
+	noShell     = flag.Bool("noshell", false, "run without the control shell; stop with SIGINT or SIGTERM")
 )
 
 var (
@@ -81,9 +82,12 @@ func run() error {
 	}
 	logger := slog.New(slog.NewTextHandler(logfile, nil))
 
-	shell, err := controller.NewShell(c.Events(), c.Done(), c.Names, c.View())
-	if err != nil {
-		return errors.Join(fmt.Errorf("shell: %w", err), c.Close())
+	var shell *controller.Shell
+	if !*noShell {
+		shell, err = controller.NewShell(c.Events(), c.Done(), c.Names, c.View())
+		if err != nil {
+			return errors.Join(fmt.Errorf("shell: %w", err), c.Close())
+		}
 	}
 
 	self := os.Getpid()
@@ -94,9 +98,14 @@ func run() error {
 	}...)
 
 	shellErr := make(chan error, 1)
-	go func() { shellErr <- shell.Run() }()
-	c.Run(logger)
-	<-shell.Exited()
+	if shell == nil {
+		shellErr <- nil
+		c.Run(logger)
+	} else {
+		go func() { shellErr <- shell.Run() }()
+		c.Run(logger)
+		<-shell.Exited()
+	}
 
 	err = c.Close()
 	logger.LogAttrs(context.Background(), slog.LevelInfo, "exit", slog.Int("self", self))
