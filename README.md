@@ -24,6 +24,10 @@ make build                                  # _output/bin/taskmasterd
 | `-l <path>` | イベントログのファイル（既定 `taskmasterd.log`、カレントディレクトリ）。追記で開き、開けなければ子を 1 つも起動せずに終了する |
 | `-V` | バージョンを表示して終了 |
 
+制御シェルで打った行は `$HOME/.taskmaster_history` に 1 行ずつ追記する。taskmasterd を起動し直しても、前回までに打った行を上下キーで出せる。
+空の行と、直前と同じ行は書かない。起動したときにファイルが 500 行を超えていれば、新しいほうの 500 行に切り詰める。
+`$HOME` が取れないとき、またはファイルを開けないときは、その回に打った行だけを上下キーで出せる。
+
 `make test` でテスト（`-race`）、`make vet` で `go vet`。
 
 動作確認用の設定は `configs/` にある。
@@ -32,7 +36,7 @@ make build                                  # _output/bin/taskmasterd
   `mise` を通さないときは `TM_ROOT=$PWD ./_output/bin/taskmasterd -c configs/taskmasterd.yaml`
 - `configs/minimal.yaml` — `./logs/` に書く最小例
 
-`python3 scripts/check-defense.py` は、ディフェンスで試される操作（子の kill、起動しないプロセス、大量の出力、変な入力、Ctrl-D / `quit` / SIGTERM での終了）を、
+`python3 scripts/check-defense.py` は、ディフェンスで試される操作（子の kill、起動しないプロセス、大量の出力、変な入力、起動し直したあとの上キーの履歴、Ctrl-D / `quit` / SIGTERM での終了）を、
 `configs/taskmasterd.yaml` で起動した taskmasterd に擬似端末越しに打って確かめる。先に `make build` が要る。約 1 分半かかる。
 
 ## イベントログ

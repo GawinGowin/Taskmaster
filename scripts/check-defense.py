@@ -4,7 +4,7 @@
 #
 # configs/taskmasterd.yaml で taskmasterd を 3 回起動し、次を見る。
 #   1 回目: 子の kill、FATAL からの start、stop / start / restart、変な入力、大量出力、quit
-#   2 回目: Ctrl-D で抜ける
+#   2 回目: 上キーで 1 回目に打った quit が出る（履歴ファイル）、Ctrl-D で抜ける
 #   3 回目: 外から SIGTERM を送る
 # 抜けるたびに、子と孫が残っていないこと、端末の設定（termios）が起動前と同じことを見る。
 #
@@ -13,6 +13,7 @@
 #
 # 1 つでも FAIL があれば終了コード 1。全体で約 1 分半かかる。
 # イベントログは一時ディレクトリに書き、最後にそのパスを出す。
+# HOME もその一時ディレクトリにするので、履歴ファイル（$HOME/.taskmaster_history）もそこにできる。
 
 import codecs
 import fcntl
@@ -56,7 +57,7 @@ class Session:
         self.proc = subprocess.Popen(
             [BIN, "-c", CONFIG, "-l", self.log],
             stdin=self.slave, stdout=self.slave, stderr=self.slave,
-            preexec_fn=self._controlling_tty, env=dict(os.environ, TM_ROOT=ROOT), cwd=logdir,
+            preexec_fn=self._controlling_tty, env=dict(os.environ, TM_ROOT=ROOT, HOME=logdir), cwd=logdir,
         )
         self.read_until_quiet(5)
 
@@ -241,6 +242,12 @@ def exit_session(logdir, how):
     s = Session(logdir, how)
     try:
         time.sleep(5)
+        if how == "Ctrl-D":
+            os.write(s.master, b"\x1b[A")
+            out, _ = s.read_until_quiet(5)
+            check("起動し直しても、上キーで前回の最後のコマンド（quit）が出る", out.rstrip().endswith(PROMPT + "quit"), repr(out[-40:]))
+            os.write(s.master, b"\x15")  # Ctrl-U で行を消す。行が空でないと Ctrl-D は EOF にならない
+            s.read_until_quiet(5)
         s.finish(how)
     finally:
         s.kill_if_running()
