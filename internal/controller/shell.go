@@ -94,7 +94,7 @@ var commands = []shellCommand{
 		summary: "follow output of processes (q to go back)",
 		detail: `  Follow stdout and stderr of processes (all processes when no target).
   Each line starts with <name>:<index>/<pid>, then | for stdout or ! for stderr.
-  Press q, Ctrl-C or Esc to go back to the prompt.
+  Press q or Ctrl-C to go back to the prompt.
   Output written before logs is in the output files.`,
 	},
 	{
