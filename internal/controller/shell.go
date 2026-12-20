@@ -136,7 +136,7 @@ type Shell struct {
 	stdin  io.Closer
 }
 
-func NewShell(events chan<- event, done <-chan struct{}, names func() []string, view *process.View) (*Shell, error) {
+func NewShell(events chan<- event, done <-chan struct{}, names func() []ProgramName, view *process.View) (*Shell, error) {
 	var s Shell
 	// close で閉じるために自分で作る。readline に作らせると参照が手元に残らない。
 	stdin := readline.NewCancelableStdin(os.Stdin)
@@ -157,25 +157,6 @@ func NewShell(events chan<- event, done <-chan struct{}, names func() []string, 
 	s.events = events
 	s.view = view
 	return &s, nil
-}
-
-func newCompleter(names func() []string) *readline.PrefixCompleter {
-	programNames := func(line string) []string {
-		return append([]string{"all"}, names()...)
-	}
-
-	args := readline.PcItemDynamic(programNames)
-	args.Children = []readline.PrefixCompleterInterface{args}
-
-	items := make([]readline.PrefixCompleterInterface, 0, len(commands))
-	for _, c := range commands {
-		if c.takesTargets() {
-			items = append(items, readline.PcItem(c.name, args))
-		} else {
-			items = append(items, readline.PcItem(c.name))
-		}
-	}
-	return readline.NewPrefixCompleter(items...)
 }
 
 func (s *Shell) Exited() <-chan struct{} { return s.exited }

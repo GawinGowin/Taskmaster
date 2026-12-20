@@ -25,7 +25,7 @@ type Controller struct {
 	cfg      *config.Config
 	groups   map[string]*ProgramGroup
 	order    []string
-	names    atomic.Pointer[[]string]
+	names    atomic.Pointer[[]ProgramName]
 	events   chan event
 	done     chan struct{}
 	shutdown bool
@@ -73,12 +73,16 @@ func New(cfgPath string, cfg *config.Config) (*Controller, error) {
 	return &c, nil
 }
 
+// 公開した一覧は補完器が読んでいるので書き換えない。変わるときは新しい一覧を作って差し替える。
 func (c *Controller) publishNames() {
-	names := slices.Clone(c.order)
+	names := make([]ProgramName, 0, len(c.order))
+	for _, name := range c.order {
+		names = append(names, ProgramName{Name: name, Numprocs: c.cfg.Programs[name].Numprocs})
+	}
 	c.names.Store(&names)
 }
 
-func (c *Controller) Names() []string {
+func (c *Controller) Names() []ProgramName {
 	if p := c.names.Load(); p != nil {
 		return *p
 	}

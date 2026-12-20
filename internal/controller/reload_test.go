@@ -287,19 +287,25 @@ func TestReload_LogLine(t *testing.T) {
 	}
 }
 
-// TestReload_Names は、reload のあと Names が新しい設定の program 名を昇順で返すことを見る。補完の候補になる。
+// TestReload_Names は、reload のあと Names が新しい設定の program 名と numprocs を名前の昇順で返すことを見る。補完の候補になる。
 func TestReload_Names(t *testing.T) {
 	l := newReloadLoop(t, yamlConfig(
-		yamlProgram("b", noop, manual),
+		yamlProgram("b", noop, manual, "numprocs: 2"),
 		yamlProgram("gone", noop, manual),
 	))
+	before := l.c.Names()
 	l.reload(t, yamlConfig(
-		yamlProgram("b", noop, manual),
+		yamlProgram("b", noop, manual, "numprocs: 3"),
 		yamlProgram("c", noop, manual),
 		yamlProgram("a", noop, manual),
 	))
-	if got, want := l.c.Names(), []string{"a", "b", "c"}; !slices.Equal(got, want) {
-		t.Errorf("Names() = %q, want %q", got, want)
+	want := []ProgramName{{"a", 1}, {"b", 3}, {"c", 1}}
+	if got := l.c.Names(); !slices.Equal(got, want) {
+		t.Errorf("Names() = %v, want %v", got, want)
+	}
+	// 補完器が reload の前に読んだ一覧は書き換えない
+	if want := []ProgramName{{"b", 2}, {"gone", 1}}; !slices.Equal(before, want) {
+		t.Errorf("reload の前に読んだ Names() が %v に変わった, want %v", before, want)
 	}
 }
 
@@ -804,8 +810,8 @@ func TestReload_BadConfigAppliesNothing(t *testing.T) {
 			if got, want := request(t, l.c, CmdStatus, "newprog"), []string{"newprog: ERROR (no such program)"}; !slices.Equal(got, want) {
 				t.Errorf("失敗した reload のあとの status newprog = %q, want %q", got, want)
 			}
-			if got, want := l.c.Names(), []string{"w"}; !slices.Equal(got, want) {
-				t.Errorf("失敗した reload のあとの Names() = %q, want %q", got, want)
+			if got, want := l.c.Names(), []ProgramName{{"w", 1}}; !slices.Equal(got, want) {
+				t.Errorf("失敗した reload のあとの Names() = %v, want %v", got, want)
 			}
 
 			// 今の設定は base のままなので、差分は base との比較になる
