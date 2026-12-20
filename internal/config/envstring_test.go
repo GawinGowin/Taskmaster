@@ -126,7 +126,7 @@ func TestEnvString_ErrorHasLine(t *testing.T) {
 	}
 }
 
-// TestProgram_EnvExpansion は文字列のフィールドがどれも展開されること。
+// TestProgram_EnvExpansion は cmd / workingdir / env の値が展開されること。
 func TestProgram_EnvExpansion(t *testing.T) {
 	t.Run("TM_ROOT が定義されていれば cmd と workingdir と env の値が展開される", func(t *testing.T) {
 		t.Setenv("TM_ROOT", "/opt/tm")
