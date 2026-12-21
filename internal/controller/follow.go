@@ -41,7 +41,7 @@ func followKey(r rune) (rune, bool) {
 	case 'q', readline.CharInterrupt:
 		return readline.CharEnter, true
 	case 0:
-		// rl.Close() で端末の読み取りが終わると、readline は 0 を渡し続ける。
+		// stdin が閉じて端末を読む goroutine が終わると、readline は 0 を渡し続ける。
 		// io.EOF の扱いにさせる。
 		return r, true
 	}
