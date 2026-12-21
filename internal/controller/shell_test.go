@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"fmt"
 	"io"
+	"os"
+	"path/filepath"
 	"runtime"
 	"slices"
 	"strings"
@@ -29,6 +31,10 @@ type testShell struct {
 	ret    chan error  // Run の戻り値。Run の中で panic したら、その値を error にして入れる
 	out    *syncBuffer // rl.Stdout() に書かれた内容
 
+	// 端末ではない readline はエコーを出さないので、編集中の行は Listener で受け取る。
+	editMu  sync.Mutex
+	editing string
+
 	closeDone sync.Once
 	closeIn   sync.Once
 
@@ -48,41 +54,50 @@ type testShell struct {
 // done が閉じたら見張り goroutine がこれを閉じ、Readline() が io.EOF で戻る。
 func newTestShell(t *testing.T) *testShell {
 	t.Helper()
-	return newTestShellWith(t, make(chan event))
+	return newTestShellWith(t, make(chan event), "")
 }
 
 // newTestShellWithBuffer は、events を本番と同じくバッファ付きにした testShell を作る。
 // 受け手がいなくてもシェルの送信が通るので、done が閉じたあとに要求を送っていないかを、Run が戻ったあとの events の中身で確かめられる。
 func newTestShellWithBuffer(t *testing.T) *testShell {
 	t.Helper()
-	return newTestShellWith(t, make(chan event, 64))
+	return newTestShellWith(t, make(chan event, 64), "")
 }
 
-func newTestShellWith(t *testing.T, events chan event) *testShell {
+// newTestShellWith の historyFile は readline の HistoryFile に渡す。空なら履歴はメモリにだけ持つ。
+func newTestShellWith(t *testing.T, events chan event, historyFile string) *testShell {
 	t.Helper()
 
 	pr, pw := io.Pipe()
 	raw := &fakeRawMode{}
 	out := &syncBuffer{}
-	rl, err := readline.NewEx(&readline.Config{
-		Prompt:         "taskmaster> ",
-		Stdin:          pr,
-		Stdout:         out,
-		Stderr:         io.Discard,
-		FuncIsTerminal: func() bool { return false },
-		FuncMakeRaw:    raw.enter,
-		FuncExitRaw:    raw.exit,
-	})
-	if err != nil {
-		t.Fatalf("readline.NewEx: %v", err)
-	}
-
 	ts := &testShell{
 		in:     pw,
 		events: events,
 		done:   make(chan struct{}),
 		ret:    make(chan error, 1),
 		out:    out,
+	}
+	rl, err := readline.NewEx(&readline.Config{
+		Prompt:         "taskmaster> ",
+		Stdin:          pr,
+		Stdout:         out,
+		Stderr:         io.Discard,
+		HistoryFile:    historyFile,
+		FuncIsTerminal: func() bool { return false },
+		FuncMakeRaw:    raw.enter,
+		FuncExitRaw:    raw.exit,
+		Listener: readline.FuncListener(func(line []rune, _ int, _ rune) ([]rune, int, bool) {
+			ts.editMu.Lock()
+			ts.editing = string(line)
+			ts.editMu.Unlock()
+			return nil, 0, false
+		}),
+
+		DisableAutoSaveHistory: true,
+	})
+	if err != nil {
+		t.Fatalf("readline.NewEx: %v", err)
 	}
 	ts.sh = &Shell{
 		rl:     rl,
@@ -164,6 +179,28 @@ func (ts *testShell) write(t *testing.T, line string) {
 		}
 		io.WriteString(ts.in, line+"\n") // 後始末で書き端を閉じると ErrClosedPipe になるが、そのときはもう見ない
 	}()
+}
+
+// waitEditing は、readline の編集中の行が want になるまで待つ。
+func (ts *testShell) waitEditing(t *testing.T, want string) {
+	t.Helper()
+	waitFor(t, func() bool {
+		ts.editMu.Lock()
+		defer ts.editMu.Unlock()
+		return ts.editing == want
+	}, fmt.Sprintf("編集中の行が %q にならない", want))
+}
+
+// waitFor は、cond が true を返すまで wait の間待つ。
+func waitFor(t *testing.T, cond func() bool, what string) {
+	t.Helper()
+	deadline := time.Now().Add(wait)
+	for !cond() {
+		if time.Now().After(deadline) {
+			t.Fatalf("%v 待っても、%s", wait, what)
+		}
+		time.Sleep(time.Millisecond)
+	}
 }
 
 // eof は Ctrl-D と同じ。
@@ -381,24 +418,16 @@ func TestShell_DoneWhileReading(t *testing.T) {
 // その行をコマンドとして扱わずに Run が戻ることを見る。
 //
 // 見張り goroutine が stdin を閉じると、readline v1.5.1 は編集中の行が空でなければ Enter に置き換えて、その行を Readline() から返す。
-// status は、要求の送信と done の select がどちらを選ぶかで結果が変わるので、行を捨てていなくても通ることがある。
-// help はループに送らずに一覧を出すので、行を捨てていなければ毎回出力に現れる。
+// 主に確かめるのは help のケースで、ループに送らずに一覧を出すので、行を捨てていなければ毎回出力に現れる。
+// status のケースは補助で、要求の送信と done の select がどちらを選ぶかで結果が変わり、行を捨てていなくても通ることがある。
 func TestShell_DoneDropsPartialLine(t *testing.T) {
-	for _, line := range []string{"status", "help"} {
+	for _, line := range []string{"help", "status"} {
 		t.Run(line, func(t *testing.T) {
 			ts := newTestShellWithBuffer(t)
 
-			written := make(chan struct{})
-			go func() {
-				defer close(written)
-				io.WriteString(ts.in, line) // 改行なし
-			}()
-			select {
-			case <-written:
-			case <-time.After(wait):
-				t.Fatalf("%v 待っても readline が打ちかけの行を読まない", wait)
-			}
-			time.Sleep(wait / 10) // readline が読んだ文字を編集中の行に入れるまで待つ
+			go io.WriteString(ts.in, line) // 改行なし
+			// 編集中の行に入る前に stdin を閉じると、Readline() は行を返さずに io.EOF を返すので、行を捨てる経路を確かめられない
+			ts.waitEditing(t, line)
 			ts.closeLoop()
 			if err := ts.waitExit(t); err != nil {
 				t.Errorf("Run = %v, want nil", err)
@@ -409,6 +438,46 @@ func TestShell_DoneDropsPartialLine(t *testing.T) {
 			}
 		})
 	}
+}
+
+// TestShell_DoneKeepsPartialLineOutOfHistory は、打ちかけのまま done が閉じた行を、履歴ファイルに書かないことを見る。
+// 次に起動したときに ↑ で出てくると、Enter を押していない行を実行したように見える。
+// Run が戻ったときには rl.Close() が履歴ファイルを閉じているので、そのあとに書かれることはない。
+func TestShell_DoneKeepsPartialLineOutOfHistory(t *testing.T) {
+	history := filepath.Join(t.TempDir(), "history")
+	ts := newTestShellWith(t, make(chan event, 64), history)
+
+	go io.WriteString(ts.in, "help") // 改行なし
+	ts.waitEditing(t, "help")
+	ts.closeLoop()
+	ts.waitExit(t)
+	if got := readHistory(t, history); got != "" {
+		t.Errorf("履歴ファイル = %q, want 空", got)
+	}
+}
+
+// TestShell_HistorySavesEnteredLine は、Enter を押した行を履歴ファイルに書き、空行は書かないことを見る。
+func TestShell_HistorySavesEnteredLine(t *testing.T) {
+	history := filepath.Join(t.TempDir(), "history")
+	ts := newTestShellWith(t, make(chan event, 64), history)
+
+	ts.write(t, "")
+	ts.write(t, "help")
+	waitFor(t, func() bool { return strings.Contains(ts.out.String(), "<target> is") }, "help の一覧が出ない")
+	ts.closeLoop()
+	ts.waitExit(t)
+	if got, want := readHistory(t, history), "help\n"; got != want {
+		t.Errorf("履歴ファイル = %q, want %q", got, want)
+	}
+}
+
+func readHistory(t *testing.T, path string) string {
+	t.Helper()
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("履歴ファイルを読めない: %v", err)
+	}
+	return string(b)
 }
 
 // TestShell_DoneWhileSending は、要求を送ろうとしている間に done が閉じたら、Run が戻ることを見る。
