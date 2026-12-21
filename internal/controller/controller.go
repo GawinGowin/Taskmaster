@@ -107,9 +107,6 @@ func (c *Controller) Close() error {
 }
 
 func (c *Controller) Run(logger *slog.Logger) {
-	defer close(c.done)
-	c.logger = logger
-
 	sigCh := make(chan os.Signal, 1)
 	defer signal.Stop(sigCh)
 	signal.Notify(sigCh, syscall.SIGINT, syscall.SIGTERM, syscall.SIGHUP)
@@ -117,10 +114,18 @@ func (c *Controller) Run(logger *slog.Logger) {
 		for sig := range sigCh {
 			s, ok := sig.(syscall.Signal)
 			if ok {
-				c.events <- evSignal{sig: s}
+				c.post(evSignal{sig: s})
 			}
 		}
 	}()
+	c.run(logger)
+}
+
+// run はシグナルを受けないイベントループ。テストは testing/synctest の中でこれを動かす。
+// signal.Notify に渡した channel は、synctest の外の goroutine が触るので、synctest の中で作れない。
+func (c *Controller) run(logger *slog.Logger) {
+	defer close(c.done)
+	c.logger = logger
 
 	for _, name := range c.order {
 		if g := c.groups[name]; c.cfg.Programs[name].Autostart {
@@ -260,6 +265,14 @@ func (c *Controller) Run(logger *slog.Logger) {
 	}
 }
 
+// post はタイマーや子を待つ goroutine からイベントを送る。run が返ったあとは誰も events を読まないので、捨てて戻る。
+func (c *Controller) post(ev event) {
+	select {
+	case c.events <- ev:
+	case <-c.done:
+	}
+}
+
 func (c *Controller) to(lvl slog.Level, p *process.Process, next process.State, attrs ...slog.Attr) {
 	from := p.State()
 	a := []slog.Attr{
@@ -307,11 +320,11 @@ func (c *Controller) start(p *process.Process, attrs ...slog.Attr) {
 		if _, ok := errors.AsType[*exec.ExitError](err); ok {
 			err = nil
 		}
-		c.events <- evExited{id: id, gen: gen, ps: ps, err: err, when: stoptime}
+		c.post(evExited{id: id, gen: gen, ps: ps, err: err, when: stoptime})
 	}()
 
 	time.AfterFunc(time.Duration(p.Spec().Starttime)*time.Second, func() {
-		c.events <- evStartTimeElapsed{id: id, gen: gen}
+		c.post(evStartTimeElapsed{id: id, gen: gen})
 	})
 }
 
@@ -341,7 +354,7 @@ func (c *Controller) startFailed(p *process.Process, how slog.Attr) {
 	id := p.ID()
 	gen := p.Gen()
 	time.AfterFunc(delay, func() {
-		c.events <- evBackoffElapsed{id: id, gen: gen}
+		c.post(evBackoffElapsed{id: id, gen: gen})
 	})
 }
 
@@ -363,7 +376,7 @@ func (c *Controller) stop(p *process.Process, attrs ...slog.Attr) {
 		c.to(slog.LevelInfo, p, process.Stopping, a...)
 		c.sendSignal(p, stopsignal)
 		time.AfterFunc(time.Duration(stoptime)*time.Second, func() {
-			c.events <- evStopTimeout{id: id, gen: gen}
+			c.post(evStopTimeout{id: id, gen: gen})
 		})
 
 	case process.Backoff:
