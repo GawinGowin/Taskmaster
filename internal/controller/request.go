@@ -12,15 +12,17 @@ import (
 
 func (c *Controller) handleRequest(ev evRequest) []string {
 	sc, ok := lookupCmd(ev.cmd)
-	if !ok {
+	if !ok || ev.cmd == CmdHelp { // help はシェルが処理し、ループには送らない
 		return []string{"unknown command"}
 	}
 	if err := sc.checkArgs(ev.targets); err != nil {
 		return strings.Split(err.Error(), "\n")
 	}
-	for _, t := range ev.targets {
-		if err := checkTarget(t); err != nil {
-			return []string{err.Error()}
+	if sc.takesTargets() {
+		for _, t := range ev.targets {
+			if err := checkTarget(t); err != nil {
+				return []string{err.Error()}
+			}
 		}
 	}
 	targets := ev.targets
