@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log/slog"
 	"regexp"
+	"runtime"
 	"slices"
 	"strings"
 	"syscall"
@@ -240,6 +241,51 @@ func TestRequest_Quit(t *testing.T) {
 	case <-time.After(wait):
 		t.Fatalf("quit の応答から %v 待っても done が閉じない", wait)
 	}
+}
+
+// TestRun_SignalGoroutineExits は、Run が返ったあとに、Run が起動したシグナル変換 goroutine が残らないことを見る。
+// signal.Stop は channel を閉じないので、range で回すと受信で止まったまま残る。
+func TestRun_SignalGoroutineExits(t *testing.T) {
+	before := countGoroutines("(*Controller).Run.func")
+	c := newLoop(t, map[string]config.Program{})
+
+	request(t, c, CmdQuit)
+	select {
+	case <-c.done:
+	case <-time.After(wait):
+		t.Fatalf("quit の応答から %v 待っても done が閉じない", wait)
+	}
+	deadline := time.Now().Add(wait)
+	for {
+		n := countGoroutines("(*Controller).Run.func")
+		if n <= before {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("Run が返って %v たっても、Run が起動した goroutine が %d 個残っている（Run の前は %d 個）", wait, n, before)
+		}
+		time.Sleep(wait / 100)
+	}
+}
+
+// countGoroutines は、スタックに fn を含む goroutine の数を返す。
+func countGoroutines(fn string) int {
+	buf := make([]byte, 1<<20)
+	for {
+		n := runtime.Stack(buf, true)
+		if n < len(buf) {
+			buf = buf[:n]
+			break
+		}
+		buf = make([]byte, 2*len(buf))
+	}
+	count := 0
+	for g := range strings.SplitSeq(string(buf), "\n\n") {
+		if strings.Contains(g, fn) {
+			count++
+		}
+	}
+	return count
 }
 
 // TestRequest_QuitOneProcess は、停止シグナルを送ったのが 1 つなら process を単数形にすることを見る。
