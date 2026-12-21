@@ -47,6 +47,7 @@ const (
 	CmdLogs
 	CmdReload
 	CmdQuit
+	CmdHelp // シェルの表で help を表す。ループには送らない
 )
 
 func (evExited) isEvent()           {}

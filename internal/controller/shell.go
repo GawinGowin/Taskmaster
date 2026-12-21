@@ -24,7 +24,7 @@ const (
 
 type shellCommand struct {
 	name    string
-	cmd     Command // help はループに送らないので使わない
+	cmd     Command
 	args    argKind
 	argText string
 	summary string
@@ -98,7 +98,7 @@ var commands = []shellCommand{
   Output written before logs is in the output files.`,
 	},
 	{
-		name: "help", args: argCommand, argText: "[<command>]",
+		name: "help", cmd: CmdHelp, args: argCommand, argText: "[<command>]",
 		summary: "show this list, or details of <command>",
 		detail:  `  Show the list of commands, or details of <command>.`,
 	},
@@ -111,6 +111,28 @@ func lookupCommand(name string) (shellCommand, bool) {
 		}
 	}
 	return shellCommand{}, false
+}
+
+func lookupCmd(cmd Command) (shellCommand, bool) {
+	for _, c := range commands {
+		if c.cmd == cmd {
+			return c, true
+		}
+	}
+	return shellCommand{}, false
+}
+
+// checkArgs は引数の数を確かめる。シェルの parseLine とループの両方で呼ぶ。
+func (c shellCommand) checkArgs(args []string) error {
+	switch {
+	case c.args == argSomeTargets && len(args) == 0:
+		return fmt.Errorf("%s: requires a target\n%s", c.name, c.usageLine())
+	case c.args == argNone && len(args) > 0:
+		return fmt.Errorf("%s: takes no arguments", c.name)
+	case c.args == argCommand && len(args) > 1:
+		return fmt.Errorf("%s: takes at most one argument", c.name)
+	}
+	return nil
 }
 
 func helpList() string {
@@ -206,7 +228,7 @@ func (s *Shell) Run() error {
 			fmt.Fprintln(s.rl.Stderr(), err)
 			continue
 		}
-		if c.name == "help" {
+		if c.cmd == CmdHelp {
 			s.help(targets)
 			continue
 		}
@@ -320,13 +342,8 @@ func parseLine(argv []string) (shellCommand, []string, error) {
 	if len(argv) > 1 {
 		args = argv[1:]
 	}
-	switch {
-	case c.args == argSomeTargets && len(args) == 0:
-		return shellCommand{}, nil, fmt.Errorf("%s: requires a target\n%s", c.name, c.usageLine())
-	case c.args == argNone && len(args) > 0:
-		return shellCommand{}, nil, fmt.Errorf("%s: takes no arguments", c.name)
-	case c.args == argCommand && len(args) > 1:
-		return shellCommand{}, nil, fmt.Errorf("%s: takes at most one argument", c.name)
+	if err := c.checkArgs(args); err != nil {
+		return shellCommand{}, nil, err
 	}
 	if c.takesTargets() {
 		for _, t := range args {

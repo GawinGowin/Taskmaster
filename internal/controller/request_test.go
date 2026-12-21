@@ -64,7 +64,7 @@ func idle(numprocs int) config.Program {
 // cmdName は失敗メッセージ用に、Command をシェルで打つ名前に戻す。
 func cmdName(cmd Command) string {
 	for _, c := range commands {
-		if c.name != "help" && c.cmd == cmd {
+		if c.cmd == cmd {
 			return c.name
 		}
 	}
@@ -127,6 +127,34 @@ func TestRequest_BadTarget(t *testing.T) {
 		if !slices.Equal(got, []string{want}) {
 			t.Errorf("status %v = %q, want %q", targets, got, []string{want})
 		}
+	}
+	request(t, c, CmdStatus)
+}
+
+// TestRequest_BadArgs は、引数の数が合わない要求に、シェルの parseLine と同じ文面を返して何もしないことを見る。
+// 引数の数は対象の形より先に見る。引数付きの quit で shutdown を始めないことを、done が閉じないことで確かめる。
+func TestRequest_BadArgs(t *testing.T) {
+	c := newLoop(t, map[string]config.Program{})
+
+	for _, tc := range []struct {
+		cmd     Command
+		targets []string
+		want    []string
+	}{
+		{CmdQuit, []string{"now"}, []string{"quit: takes no arguments"}},
+		{CmdReload, []string{"now"}, []string{"reload: takes no arguments"}},
+		{CmdReload, []string{":0"}, []string{"reload: takes no arguments"}},
+		{CmdStart, nil, []string{"start: requires a target", "start <target>..."}},
+		{CmdHelp, nil, []string{"unknown command"}},
+	} {
+		if got := request(t, c, tc.cmd, tc.targets...); !slices.Equal(got, tc.want) {
+			t.Errorf("%s %q = %q, want %q", cmdName(tc.cmd), tc.targets, got, tc.want)
+		}
+	}
+	select {
+	case <-c.done:
+		t.Fatal("引数付きの quit で Run が返った")
+	default:
 	}
 	request(t, c, CmdStatus)
 }
@@ -473,7 +501,7 @@ func TestRequest_Start(t *testing.T) {
 		{
 			name:    "対象が無ければ requires a target",
 			targets: nil,
-			want:    []string{"start: requires a target"},
+			want:    []string{"start: requires a target", "start <target>..."},
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -692,7 +720,7 @@ func TestRequest_Stop(t *testing.T) {
 		{
 			name:    "対象が無ければ requires a target",
 			targets: nil,
-			want:    []string{"stop: requires a target"},
+			want:    []string{"stop: requires a target", "stop <target>..."},
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -1101,7 +1129,7 @@ func TestRequest_Restart(t *testing.T) {
 		{
 			name:    "対象が無ければ requires a target",
 			targets: nil,
-			want:    []string{"restart: requires a target"},
+			want:    []string{"restart: requires a target", "restart <target>..."},
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

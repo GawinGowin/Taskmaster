@@ -11,14 +11,17 @@ import (
 )
 
 func (c *Controller) handleRequest(ev evRequest) []string {
-	var err error
-	for _, t := range ev.targets {
-		if err = checkTarget(t); err != nil {
-			break
-		}
+	sc, ok := lookupCmd(ev.cmd)
+	if !ok {
+		return []string{"unknown command"}
 	}
-	if err != nil {
-		return []string{err.Error()}
+	if err := sc.checkArgs(ev.targets); err != nil {
+		return strings.Split(err.Error(), "\n")
+	}
+	for _, t := range ev.targets {
+		if err := checkTarget(t); err != nil {
+			return []string{err.Error()}
+		}
 	}
 	targets := ev.targets
 	switch ev.cmd {
@@ -62,14 +65,11 @@ func (c *Controller) handleRequest(ev evRequest) []string {
 		}
 		return c.discardNotices(ps)
 	case CmdReload: // 引数無し
-		if len(targets) > 0 {
-			return []string{"reload: takes no arguments"}
-		}
 		if c.shutdown {
 			return []string{"reload: ERROR (shutting down)"}
 		}
 		return c.reload("shell")
-	case CmdQuit:
+	case CmdQuit: // 引数無し
 		n, stoptime := c.beginShutdown("cmd", slog.String("cmd", "quit"))
 		noun := "processes"
 		if n == 1 {
@@ -138,9 +138,6 @@ func (c *Controller) eachProcess(
 	verb string, targets []string, rejectWhileShuttingDown bool,
 	act func(p *process.Process) (line string, acted bool),
 ) []string {
-	if len(targets) == 0 {
-		return []string{fmt.Sprintf("%s: requires a target", verb)}
-	}
 	msg := []string{}
 	seen := map[string]*process.Process{}
 	for _, t := range targets {

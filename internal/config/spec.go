@@ -2,6 +2,7 @@ package config
 
 import (
 	"fmt"
+	"maps"
 	"os"
 	"reflect"
 	"slices"
@@ -261,7 +262,7 @@ func (s *Program) UnmarshalYAML(n *yaml.Node) error {
 	if p.Stoptime < 0 {
 		return fmt.Errorf("line %d: stoptime must be >= 0, got %d", n.Line, p.Stoptime)
 	}
-	if err := validateEnvKeys(n); err != nil {
+	if err := validateEnvKeys(n, p.Env); err != nil {
 		return err
 	}
 	if len(p.Env) == 0 { // env: {} と config に記載したとき nil とする
@@ -276,20 +277,39 @@ func (s *Program) UnmarshalYAML(n *yaml.Node) error {
 	return nil
 }
 
-// 子に渡すときは "KEY=value" に連結するので、"A=B" をキーにすると子からは A=B=value（A の値が B=value）に見える
-func validateEnvKeys(n *yaml.Node) error {
-	for i := 0; i+1 < len(n.Content); i += 2 {
-		if n.Content[i].Value != "env" || n.Content[i+1].Kind != yaml.MappingNode {
-			continue
-		}
-		m := n.Content[i+1]
-		for j := 0; j+1 < len(m.Content); j += 2 {
-			if k := m.Content[j]; !isEnvName(k.Value) {
-				return fmt.Errorf("line %d: env: invalid variable name %q (use letters, digits and '_', not starting with a digit)", k.Line, k.Value)
-			}
+// "A=B" をキーにすると子からは A=B=value に見える。エイリアスやマージキーはノードでは展開前の名前なので、デコード後のキーを見る
+func validateEnvKeys(n *yaml.Node, env map[string]EnvString) error {
+	for _, k := range slices.Sorted(maps.Keys(env)) {
+		if !isEnvName(k) {
+			return fmt.Errorf("line %d: env: invalid variable name %q (use letters, digits and '_', not starting with a digit)", envKeyLine(n, k), k)
 		}
 	}
 	return nil
+}
+
+// キーを直接かエイリアスで書いた行を返す。マージで入ったキーや env ごとエイリアスにしたときは env の行を返す
+func envKeyLine(n *yaml.Node, name string) int {
+	for i := 0; i+1 < len(n.Content); i += 2 {
+		if n.Content[i].Value != "env" {
+			continue
+		}
+		m := n.Content[i+1]
+		if m.Kind != yaml.MappingNode {
+			return n.Content[i].Line
+		}
+		for j := 0; j+1 < len(m.Content); j += 2 {
+			k := m.Content[j]
+			v := k.Value
+			if k.Kind == yaml.AliasNode {
+				v = k.Alias.Value
+			}
+			if v == name {
+				return k.Line
+			}
+		}
+		return n.Content[i].Line
+	}
+	return n.Line
 }
 
 func isEnvName(s string) bool {

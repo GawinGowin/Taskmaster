@@ -1,0 +1,14 @@
+# 期待: 成功。env の中のマージキー（<<: *e）は展開され、展開後のキーが変数名として検証される
+# 狙い: "<<" そのものを変数名として見て落とさないこと
+programs:
+  a:
+    cmd: /bin/true
+    autostart: false
+    env: &e
+      OK: x
+  b:
+    cmd: /bin/true
+    autostart: false
+    env:
+      <<: *e
+      MORE: y

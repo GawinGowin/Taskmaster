@@ -58,6 +58,16 @@ func TestProgram_Validation(t *testing.T) {
 			name:     "env のキーが数字で始まればエラー",
 			yamlFile: "invalid_env_key_leading_digit", errContains: `env: invalid variable name "1BAD"`,
 		},
+		{
+			// 行番号はエイリアスを書いた行。参照先（stdout の行）ではない。
+			name:     "env のキーをエイリアスで書いても = があればエラー",
+			yamlFile: "invalid_env_key_alias_equals", errContains: `line 11: env: invalid variable name "A=B"`,
+		},
+		{
+			// マージで入ったキーには env の直下の行が無いので、env の行を出す。
+			name:     "env のマージキーで入ったキーに = があればエラー",
+			yamlFile: "invalid_env_key_merge_equals", errContains: `line 6: env: invalid variable name "A=B"`,
+		},
 	}
 
 	for _, tt := range tests {
@@ -104,6 +114,17 @@ func TestProgram_ValidationBoundaries(t *testing.T) {
 		}
 		if n := len(cfg.Programs["p"].Env); n != 4 {
 			t.Errorf("len(env) = %d, want 4: %#v", n, cfg.Programs["p"].Env)
+		}
+	})
+
+	t.Run("env のマージキーは展開され、展開後のキーで検証される", func(t *testing.T) {
+		cfg, err := loadFile(t, "valid_env_merge")
+		if err != nil {
+			t.Fatalf("err = %v", err)
+		}
+		env := cfg.Programs["b"].Env
+		if len(env) != 2 || env["OK"] != "x" || env["MORE"] != "y" {
+			t.Errorf("env = %#v, want OK=x と MORE=y", env)
 		}
 	})
 
