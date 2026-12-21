@@ -13,6 +13,8 @@
 
 # Editor
 .vscode/settings.json
+# VS Code の Go 拡張のデバッガ（delve）が、デバッグしたパッケージのディレクトリに作るバイナリ
+__debug_bin*
 
 /docs/
 
