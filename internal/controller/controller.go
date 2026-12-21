@@ -110,11 +110,16 @@ func (c *Controller) Run(logger *slog.Logger) {
 	sigCh := make(chan os.Signal, 1)
 	defer signal.Stop(sigCh)
 	signal.Notify(sigCh, syscall.SIGINT, syscall.SIGTERM, syscall.SIGHUP)
+	// signal.Stop は sigCh を閉じないので、range ではなく done で抜ける。
 	go func() {
-		for sig := range sigCh {
-			s, ok := sig.(syscall.Signal)
-			if ok {
-				c.post(evSignal{sig: s})
+		for {
+			select {
+			case sig := <-sigCh:
+				if s, ok := sig.(syscall.Signal); ok {
+					c.post(evSignal{sig: s})
+				}
+			case <-c.done:
+				return
 			}
 		}
 	}()
@@ -265,7 +270,7 @@ func (c *Controller) run(logger *slog.Logger) {
 	}
 }
 
-// post はタイマーや子を待つ goroutine からイベントを送る。run が返ったあとは誰も events を読まないので、捨てて戻る。
+// post はタイマー・watcher・シグナル変換 goroutine からイベントを送る。run が返ったあとは誰も events を読まないので、捨てて戻る。
 func (c *Controller) post(ev event) {
 	select {
 	case c.events <- ev:
