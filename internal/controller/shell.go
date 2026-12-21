@@ -163,7 +163,7 @@ func NewShell(events chan<- event, done <-chan struct{}, names func() []ProgramN
 	var s Shell
 	// close で閉じるために自分で作る。readline に作らせると参照が手元に残らない。
 	stdin := readline.NewCancelableStdin(os.Stdin)
-	rl, err := readline.NewEx(shellConfig(stdin, names, historyFile()))
+	rl, err := readline.NewEx(shellConfig(stdin, names, historyFile(), readline.GetScreenWidth()))
 	if err != nil {
 		return nil, err
 	}
@@ -177,18 +177,22 @@ func NewShell(events chan<- event, done <-chan struct{}, names func() []ProgramN
 }
 
 // テストも同じ設定から始め、端末まわりだけを差し替える。
-func shellConfig(stdin io.ReadCloser, names func() []ProgramName, history string) *readline.Config {
-	return &readline.Config{
+func shellConfig(stdin io.ReadCloser, names func() []ProgramName, history string, width int) *readline.Config {
+	cfg := &readline.Config{
 		Stdin:           stdin,
 		Prompt:          "taskmaster> ",
 		HistoryFile:     history,
-		AutoComplete:    newCompleter(names),
 		InterruptPrompt: "^C",
 		EOFPrompt:       "quit",
 
 		// stdin が閉じると readline は打ちかけの行も履歴に書くので、自動保存をやめ、Run が done を見たあとで書く。
 		DisableAutoSaveHistory: true,
 	}
+	// stdout と stderr が端末でないと幅は -1 で、readline は補完の一覧を描くときに panic する。
+	if width > 0 {
+		cfg.AutoComplete = newCompleter(names)
+	}
+	return cfg
 }
 
 // $HOME が取れなければ空を返し、履歴はメモリにだけ持つ。

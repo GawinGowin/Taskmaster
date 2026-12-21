@@ -78,13 +78,14 @@ func newTestShellWith(t *testing.T, events chan event, historyFile string) *test
 		ret:    make(chan error, 1),
 		out:    out,
 	}
-	cfg := shellConfig(pr, func() []ProgramName { return nil }, historyFile)
+	// stdout と stderr が端末でないときと同じく、幅は -1 にする。補完は TestCompleter で見る。
+	cfg := shellConfig(pr, func() []ProgramName { return []ProgramName{{Name: "stable"}, {Name: "stubborn"}} }, historyFile, -1)
 	cfg.Stdout = out
 	cfg.Stderr = io.Discard
 	cfg.FuncIsTerminal = func() bool { return false }
+	cfg.FuncGetWidth = func() int { return -1 }
 	cfg.FuncMakeRaw = raw.enter
 	cfg.FuncExitRaw = raw.exit
-	cfg.AutoComplete = nil // 端末でないと幅が 0 で、Tab で readline の補完が panic する。補完は TestCompleter で見る
 	cfg.Listener = readline.FuncListener(func(line []rune, _ int, _ rune) ([]rune, int, bool) {
 		ts.editMu.Lock()
 		ts.editing = string(line)
@@ -296,6 +297,23 @@ func TestShell_BlankLineSendsNothing(t *testing.T) {
 	ts.write(t, "status")
 	if req := ts.recvRequest(t); req.cmd != CmdStatus {
 		t.Errorf("空行のあとの最初の要求の cmd = %v, want CmdStatus(%v)", req.cmd, CmdStatus)
+	}
+}
+
+// TestShell_TabWithoutWidth は、端末の幅が取れないとき、Tab で補完の候補を 2 つ以上出す行を打っても落ちず、次の行を読むことを見る。
+// readline v1.5.1 は幅が -1 のまま補完の一覧を描こうとして、bytes.Repeat に負の数を渡して panic する。
+func TestShell_TabWithoutWidth(t *testing.T) {
+	ts := newTestShell(t)
+
+	ts.write(t, "st\t\t")
+	ts.write(t, "status s\t\t")
+	ts.write(t, "status")
+	for {
+		req := ts.recvRequest(t)
+		req.reply <- nil
+		if req.cmd == CmdStatus && len(req.targets) == 0 {
+			return
+		}
 	}
 }
 
