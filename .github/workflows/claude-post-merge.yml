@@ -10,6 +10,9 @@ on:
     types: [completed]
     branches: [main]
 
+# 起点を決めるステップが、レビューを終えた CI の head をこの表示名から読む。
+run-name: Claude Post-merge Review ${{ github.event.workflow_run.head_sha }}
+
 concurrency:
   group: claude-post-merge
   cancel-in-progress: false
@@ -46,21 +49,56 @@ jobs:
         with:
           go-version-file: go.mod
 
-      # workflow_run のペイロードには push の before が無い。
-      # 1 つ前の push で走った CI の head を起点にし、取れなければ直前のコミットにする。
-      - name: Find the previous push on main
+      # concurrency は待機中の実行を取り消すので、1 つ前の push ではなく、最後にレビューを終えた CI の head を起点にする。
+      # run の headSha はイベント時点の main の先頭で、レビューした CI の head と違うことがあるので、表示名から読む。
+      - name: Find the last reviewed commit
         id: base
         run: |
-          base=$(gh run list --workflow CI --branch main --event push --limit 20 \
-            --json databaseId,headSha \
-            --jq '[.[] | select(.databaseId < ${{ github.event.workflow_run.id }})][0].headSha // empty')
-          if [ -z "$base" ] || ! git cat-file -e "${base}^{commit}" 2>/dev/null; then
+          reviewed=$(gh run list --workflow claude-post-merge.yml --status success --limit 20 \
+            --json displayTitle \
+            --jq '.[].displayTitle | select(test("^Claude Post-merge Review [0-9a-f]{40}$")) | .[-40:]')
+          base=""
+          # CI を再実行すると同じ head でまた来るので、その head は起点にしない。
+          for sha in $reviewed; do
+            if [ "$sha" != "$HEAD_SHA" ] && git merge-base --is-ancestor "$sha" "$HEAD_SHA" 2>/dev/null; then
+              base=$sha
+              break
+            fi
+          done
+          if [ -z "$base" ]; then
             base=$(git rev-parse "${HEAD_SHA}~1")
           fi
           echo "sha=$base" >> "$GITHUB_OUTPUT"
 
       - name: Ensure the label exists
         run: gh label create claude-audit --color D93F0B --description "Claude のマージ後レビューが起票した" --force
+
+      # public なので誰でもコメントを書ける。Claude には所有者と github-actions のコメントだけを渡す。
+      # github-actions は REST の login "github-actions[bot]" で比べる。[bot] の付く login は利用者が取れない。
+      # GITHUB_TOKEN はロックした Issue にコメントできないとされる（未検証）ので、Claude の実行中だけロックを外す。
+      - name: Collect the open claude-audit issues
+        env:
+          OWNER: ${{ github.repository_owner }}
+          AUDIT_DIR: ${{ runner.temp }}/claude-audit
+          STATE_DIR: ${{ runner.temp }}/claude-audit-state
+        run: |
+          mkdir -p "$AUDIT_DIR" "$STATE_DIR"
+          : > "$STATE_DIR/relock"
+          gh api --paginate "repos/$GH_REPO/issues?labels=claude-audit&state=open&per_page=100" \
+            --jq '.[] | select(.pull_request == null) | .number' > "$STATE_DIR/before"
+          for n in $(cat "$STATE_DIR/before"); do
+            gh api "repos/$GH_REPO/issues/$n" > "$STATE_DIR/issue.json"
+            gh api --paginate "repos/$GH_REPO/issues/$n/comments?per_page=100" \
+              | jq -s --arg owner "$OWNER" --slurpfile issue "$STATE_DIR/issue.json" '
+                  {number: $issue[0].number, title: $issue[0].title, body: $issue[0].body,
+                   comments: [add[] | select(.user.login == $owner or .user.login == "github-actions[bot]")
+                              | {author: .user.login, created_at, body}]}' \
+              > "$AUDIT_DIR/$n.json"
+            if [ "$(jq .locked "$STATE_DIR/issue.json")" = true ]; then
+              echo "$n" >> "$STATE_DIR/relock"
+              gh api -X DELETE "repos/$GH_REPO/issues/$n/lock"
+            fi
+          done
 
       - name: Run Claude
         id: claude
@@ -71,7 +109,7 @@ jobs:
           prompt: |
             あなたは ${{ github.repository }} の main に入った変更を、マージ後に検証するレビュアーです。
             Taskmaster は Go で書いた supervisord 風のプロセス管理デーモンで、fork / exec、シグナル、fd、設定のリロードを扱います。
-            コードは書き換えません。結果は Issue でだけ伝えます。最後の応答は誰も読まないので、気づいたことは全部 Issue に書いてください。
+            コードは書き換えません。結果は Issue でだけ伝えます。最後の応答は実行記録の Artifact に残るだけで誰にも通知されないので、気づいたことは全部 Issue に書いてください。
 
             `wiki/` に設計の文書があります（`Home.md` が入口。ライフサイクル、並行性モデル、本家 supervisord との違い、テストシナリオなど）。
             変更に関係するページを読み、実装がそこに書かれた振る舞いと合っているかを確かめてください。
@@ -91,8 +129,10 @@ jobs:
                - **bug**: 確かめた上で問題だと言えるもの。バグ、仕様の取り違え、競合状態、goroutine のリーク、fd・子プロセス・ゾンビのリーク、シグナルの取りこぼし、エラーの握りつぶし、`wiki/` に書かれた振る舞いと実装の食い違い（どちらが正しそうかも書く）
                - **疑い**: 問題かもしれないが確かめきれなかったもの。何を確かめられなかったのか、どうすれば確かめられるかも書く
                - **nit**: 動作には響かないが直したほうがよいもの。命名、コメントと実装のずれ、読みにくさ、足りないテストの提案など。好みだけで理由が言えないものは書かない
-            3. 新しい指摘の有無にかかわらず、`gh issue list --label claude-audit --state open` の Issue を 1 件ずつ見直す。`claude-audit` ラベルの無い Issue には触らない。
-               `gh issue view <番号> --comments` で本文とコメントを読み、本文の指摘を 1 つずつ、チェックアウト済みの今の main（${{ github.event.workflow_run.head_sha }}）のコードと `wiki/` に照らして次のどれかに分ける。
+            3. 新しい指摘の有無にかかわらず、open の claude-audit Issue を 1 件ずつ見直す。`claude-audit` ラベルの無い Issue には触らない。
+               open の claude-audit Issue は、実行の前に `${{ runner.temp }}/claude-audit/<番号>.json` へ 1 件 1 ファイルで書き出してある。ファイルが 1 つも無ければ、見直す Issue は無い。
+               各ファイルは `number` / `title` / `body` と、所有者（${{ github.repository_owner }}）と `github-actions[bot]` が書いたコメントだけを入れた `comments` を持つ。
+               このファイルで本文とコメントを読み、本文の指摘を 1 つずつ、チェックアウト済みの今の main（${{ github.event.workflow_run.head_sha }}）のコードと `wiki/` に照らして次のどれかに分ける。
                - **直った**: 指摘された箇所が変わり、問題が起きなくなった。直したコミットを `git log` で特定し、指摘に再現の手順やテスト名があれば `go test` で回して確かめる
                - **対応不要**: 指摘の前提が成り立たない。読み違いだった（コードや wiki を読み直すと、指摘された動作は起きない）、wiki がその動作を意図したものとして書くようになった、Issue のコメントでリポジトリの所有者（${{ github.repository_owner }}）が対応しないと書いた、のどれか
                - **未解決**: 今の main でも指摘のとおり
@@ -105,14 +145,33 @@ jobs:
                前のコメントと判定が変わらないなら、コメントを書かない。
             4. 手順 1 / 2 で報告することが 1 つも無ければ、ここで終了する。
             5. 報告する前に、手順 3 で open のまま残した Issue と突き合わせる。同じ指摘が既にあれば新しく書かず、追記することがあれば `gh issue comment` で書く。
-            6. 新しく起票するのは 1 回の実行で最大 1 件。nit だけでも起票する。
+            6. 新しく起票するのは 1 回の実行で最大 1 件。nit だけでも報告する。
+               nit しか無いときは、手順 3 で open のまま残した `post-merge(nit):` Issue があれば（複数あれば番号の最も大きいもの）、起票せずにその Issue へ `gh issue comment` で足す。コメントには対象のコミット範囲、CI の実行 URL、`## nit` の箇条書きを書く。そうした Issue が無いときだけ起票する。
+               手順 3 で見直すときは、こうしてコメントで足した nit も本文の指摘と同じように 1 つずつ判定する。
                - タイトル: `post-merge: <要約>`。nit しか無いときは `post-merge(nit): <要約>`
                - ラベル: `claude-audit`
                - 本文: 対象のコミット範囲、CI の実行 URL、そのあと `## bug` / `## 疑い` / `## nit` の見出しで分けて箇条書きにする（無い段階の見出しは省く）。指摘ごとにファイルと行・何が起きるか（入力や状態 → 結果）・根拠
                - 日本語で書く
           claude_args: >-
             --model claude-opus-5-5
-            --allowedTools "Read,Grep,Glob,Bash(git log:*),Bash(git diff:*),Bash(git show:*),Bash(git -C wiki log:*),Bash(git -C wiki diff:*),Bash(go test:*),Bash(go vet:*),Bash(go build:*),Bash(go list:*),Bash(go doc:*),Bash(go env:*),Bash(gh run view:*),Bash(gh issue list:*),Bash(gh issue view:*),Bash(gh issue create:*),Bash(gh issue comment:*),Bash(gh issue close:*)"
+            --add-dir ${{ runner.temp }}/claude-audit
+            --allowedTools "Read,Grep,Glob,Bash(git log:*),Bash(git diff:*),Bash(git show:*),Bash(git -C wiki log:*),Bash(git -C wiki diff:*),Bash(go test:*),Bash(go vet:*),Bash(go build:*),Bash(go list:*),Bash(go doc:*),Bash(go env:*),Bash(gh run view ${{ github.event.workflow_run.id }}),Bash(gh run view ${{ github.event.workflow_run.id }} --log-failed),Bash(gh issue create:*),Bash(gh issue comment:*),Bash(gh issue close:*)"
+
+      # 実行の前にロックしてあった Issue と、この実行で起票した Issue をロックし、コラボレーター以外がコメントできないようにする。
+      - name: Lock the claude-audit issues
+        if: always()
+        env:
+          STATE_DIR: ${{ runner.temp }}/claude-audit-state
+        run: |
+          [ -f "$STATE_DIR/before" ] || exit 0
+          gh api --paginate "repos/$GH_REPO/issues?labels=claude-audit&state=open&per_page=100" \
+            --jq '.[] | select(.pull_request == null and .user.login == "github-actions[bot]") | .number' > "$STATE_DIR/after"
+          { cat "$STATE_DIR/relock"; grep -vxF -f "$STATE_DIR/before" "$STATE_DIR/after" || true; } | sort -u > "$STATE_DIR/lock"
+          for n in $(cat "$STATE_DIR/lock"); do
+            if [ "$(gh api "repos/$GH_REPO/issues/$n" --jq .locked)" = false ]; then
+              gh api -X PUT "repos/$GH_REPO/issues/$n/lock"
+            fi
+          done
 
       # Artifact の名前は run の中で重ねられず、再実行は同じ run になるので、試行の番号を付けて分ける。
       - name: Upload the Claude transcript
