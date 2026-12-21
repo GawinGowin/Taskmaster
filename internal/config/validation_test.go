@@ -68,6 +68,11 @@ func TestProgram_Validation(t *testing.T) {
 			name:     "env のマージキーで入ったキーに = があればエラー",
 			yamlFile: "invalid_env_key_merge_equals", errContains: `line 6: env: invalid variable name "A=B"`,
 		},
+		{
+			// env ごとエイリアスにしたときも、キーごとの行が無いので env の行を出す。
+			name:     "env ごとエイリアスにした参照先のキーに = があればエラー",
+			yamlFile: "invalid_env_key_env_alias_equals", errContains: `line 8: env: invalid variable name "A=B"`,
+		},
 	}
 
 	for _, tt := range tests {
