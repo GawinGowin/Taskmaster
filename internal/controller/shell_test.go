@@ -24,7 +24,7 @@ const wait = time.Second
 type testShell struct {
 	sh     *Shell
 	in     *io.PipeWriter // 書いた行が Readline() に届く。Close すると Readline() が io.EOF を返す（Ctrl-D と同じ）
-	events chan event     // 受信しなければ、シェルの送信はそこで止まる
+	events chan event     // newTestShell ではバッファなしで、受信しなければシェルの送信はそこで止まる
 	done   chan struct{}
 	ret    chan error  // Run の戻り値。Run の中で panic したら、その値を error にして入れる
 	out    *syncBuffer // rl.Stdout() に書かれた内容
@@ -48,6 +48,18 @@ type testShell struct {
 // done が閉じたら見張り goroutine がこれを閉じ、Readline() が io.EOF で戻る。
 func newTestShell(t *testing.T) *testShell {
 	t.Helper()
+	return newTestShellWith(t, make(chan event))
+}
+
+// newTestShellWithBuffer は、events を本番と同じくバッファ付きにした testShell を作る。
+// 受け手がいなくてもシェルの送信が通るので、done が閉じたあとに要求を送っていないかを、Run が戻ったあとの events の中身で確かめられる。
+func newTestShellWithBuffer(t *testing.T) *testShell {
+	t.Helper()
+	return newTestShellWith(t, make(chan event, 64))
+}
+
+func newTestShellWith(t *testing.T, events chan event) *testShell {
+	t.Helper()
 
 	pr, pw := io.Pipe()
 	raw := &fakeRawMode{}
@@ -67,7 +79,7 @@ func newTestShell(t *testing.T) *testShell {
 
 	ts := &testShell{
 		in:     pw,
-		events: make(chan event),
+		events: events,
 		done:   make(chan struct{}),
 		ret:    make(chan error, 1),
 		out:    out,
@@ -187,6 +199,16 @@ func (ts *testShell) noRequest(t *testing.T) {
 	case err := <-ts.ret:
 		t.Fatalf("Run が戻った: %v", err)
 	case <-time.After(wait / 10):
+	}
+}
+
+// noLeftRequest は、Run が戻ったあとの events に要求が残っていないことを確かめる。newTestShellWithBuffer の testShell で使う。
+func (ts *testShell) noLeftRequest(t *testing.T) {
+	t.Helper()
+	select {
+	case ev := <-ts.events:
+		t.Errorf("done が閉じたあとに要求を送った: %#v", ev)
+	default:
 	}
 }
 
@@ -337,18 +359,56 @@ func TestShell_EOFWhileFollowingSendsQuit(t *testing.T) {
 // TestShell_DoneWhileReading は、Readline() で入力を待っている間に done が閉じたら、
 // quit を送らずに Run が戻ることを見る。
 //
-// done が閉じたときには、ループはもう events を受信していない。ここで quit を送ると、
-// 受け手のいない channel への送信で止まり、main が <-Exited() から先に進まない。
+// done が閉じたときには、ループはもう events を受信しない。stdin が閉じたことによる io.EOF は Ctrl-D と区別できないので、
+// シェルは先に done を見て、閉じていれば黙って終わる。
+// events をバッファ付きにして、受け手がいなくても quit の送信が通る状態で、要求が残っていないことを見る。
 //
-// 1 行読ませてから閉じるので、2 回目の Readline() が raw モードに入ったあとに done が閉じる。
+// 1 行読ませてから閉じるので、2 回目の Readline() が raw モードに入ったあとに done が閉じることがある。
 // 見張り goroutine が rl.Close() を呼んでいたころは、ここで EnterRawMode と ExitRawMode が衝突していた（#23）。
 func TestShell_DoneWhileReading(t *testing.T) {
-	ts := newTestShell(t)
+	ts := newTestShellWithBuffer(t)
 
 	ts.write(t, "status")
 	ts.recvRequest(t).reply <- nil
 	ts.closeLoop()
-	ts.waitExit(t)
+	if err := ts.waitExit(t); err != nil {
+		t.Errorf("Run = %v, want nil", err)
+	}
+	ts.noLeftRequest(t)
+}
+
+// TestShell_DoneDropsPartialLine は、Enter を押していない行を打ちかけたまま done が閉じたら、
+// その行をコマンドとして扱わずに Run が戻ることを見る。
+//
+// 見張り goroutine が stdin を閉じると、readline v1.5.1 は編集中の行が空でなければ Enter に置き換えて、その行を Readline() から返す。
+// status は、要求の送信と done の select がどちらを選ぶかで結果が変わるので、行を捨てていなくても通ることがある。
+// help はループに送らずに一覧を出すので、行を捨てていなければ毎回出力に現れる。
+func TestShell_DoneDropsPartialLine(t *testing.T) {
+	for _, line := range []string{"status", "help"} {
+		t.Run(line, func(t *testing.T) {
+			ts := newTestShellWithBuffer(t)
+
+			written := make(chan struct{})
+			go func() {
+				defer close(written)
+				io.WriteString(ts.in, line) // 改行なし
+			}()
+			select {
+			case <-written:
+			case <-time.After(wait):
+				t.Fatalf("%v 待っても readline が打ちかけの行を読まない", wait)
+			}
+			time.Sleep(wait / 10) // readline が読んだ文字を編集中の行に入れるまで待つ
+			ts.closeLoop()
+			if err := ts.waitExit(t); err != nil {
+				t.Errorf("Run = %v, want nil", err)
+			}
+			ts.noLeftRequest(t)
+			if got := ts.out.String(); strings.Contains(got, "<target> is") {
+				t.Errorf("出力 = %q, help の一覧を出した", got)
+			}
+		})
+	}
 }
 
 // TestShell_DoneWhileSending は、要求を送ろうとしている間に done が閉じたら、Run が戻ることを見る。
@@ -373,15 +433,19 @@ func TestShell_DoneWhileWaitingReply(t *testing.T) {
 	ts.waitExit(t)
 }
 
+// TestShell_DoneWhileFollowing は、logs の追従中に done が閉じたら、quit を送らずに Run が戻ることを見る。
 func TestShell_DoneWhileFollowing(t *testing.T) {
-	ts := newTestShell(t)
+	ts := newTestShellWithBuffer(t)
 	ts.sh.view = process.NewView()
 
 	ts.write(t, "logs")
 	ts.recvRequest(t).reply <- nil
-	time.Sleep(wait / 10)
+	time.Sleep(wait / 10) // follow の Readline() に入るまで待つ
 	ts.closeLoop()
-	ts.waitExit(t)
+	if err := ts.waitExit(t); err != nil {
+		t.Errorf("Run = %v, want nil", err)
+	}
+	ts.noLeftRequest(t)
 }
 
 // TestShell_WaitsReplyBeforeNextLine は、応答が返るまで次の要求を送らないことを見る。
@@ -525,8 +589,11 @@ help    [<command>]    show this list, or details of <command>
 // TestShell_DoneBeforeAnyLine は、1 行も読ませないうちに done が閉じても、Run が戻ることを見る。
 // 起動の直後に shutdown が始まった場合に当たる。
 func TestShell_DoneBeforeAnyLine(t *testing.T) {
-	ts := newTestShell(t)
+	ts := newTestShellWithBuffer(t)
 
 	ts.closeLoop()
-	ts.waitExit(t)
+	if err := ts.waitExit(t); err != nil {
+		t.Errorf("Run = %v, want nil", err)
+	}
+	ts.noLeftRequest(t)
 }

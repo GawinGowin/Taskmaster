@@ -176,7 +176,7 @@ func (s *Shell) Run() error {
 	defer close(s.exited)
 	defer s.close()
 
-	// done が閉じたら stdin を閉じ、Readline() を io.EOF で戻らせる。
+	// done が閉じたら stdin を閉じ、Readline() を戻らせる。
 	// rl.Close() は Readline() の raw モードの出入りと競合するので、ここでは呼ばず Run の defer に任せる（#23）。
 	go func() {
 		<-s.done
@@ -192,6 +192,10 @@ func (s *Shell) Run() error {
 			continue
 		case err != nil:
 			return s.quitOn(err)
+		}
+		// stdin を閉じたとき、readline は編集中の行が空でなければ Enter に置き換えて返す。打ちかけの行は捨てる。
+		if s.loopDone() {
+			return nil
 		}
 		argv := strings.Fields(line)
 		if len(argv) == 0 {
