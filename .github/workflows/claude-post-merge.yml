@@ -58,11 +58,13 @@ jobs:
             --json displayTitle \
             --jq '.[].displayTitle | select(test("^Claude Post-merge Review [0-9a-f]{40}$")) | .[-40:]')
           base=""
+          # CI の終わる順は push の順と限らないので、作られた順ではなく、祖先のうち今の head にいちばん近いものを取る。
           # CI を再実行すると同じ head でまた来るので、その head は起点にしない。
           for sha in $reviewed; do
-            if [ "$sha" != "$HEAD_SHA" ] && git merge-base --is-ancestor "$sha" "$HEAD_SHA" 2>/dev/null; then
+            [ "$sha" != "$HEAD_SHA" ] || continue
+            git merge-base --is-ancestor "$sha" "$HEAD_SHA" 2>/dev/null || continue
+            if [ -z "$base" ] || git merge-base --is-ancestor "$base" "$sha"; then
               base=$sha
-              break
             fi
           done
           if [ -z "$base" ]; then
