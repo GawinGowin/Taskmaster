@@ -1,0 +1,11 @@
+# 期待: エラー。エイリアスで書いたキーも、参照先の名前で検証する
+# 狙い: ノードの段階では *e の Value がアンカー名の "e" なので、展開後の "A=B" を見ないと子に A=B=c が渡る
+programs:
+  a:
+    cmd: /bin/true
+    autostart: false
+    stdout: &e "A=B"
+  b:
+    cmd: /bin/true
+    env:
+      *e : c
