@@ -32,16 +32,20 @@ func (c *completer) Do(line []rune, pos int) ([][]rune, int) {
 	}
 
 	if len(fields) == 0 {
-		names := make([]string, 0, len(commands))
-		for _, cmd := range commands {
-			names = append(names, cmd.name)
-		}
-		slices.Sort(names)
-		return candidates(word, names, func(string) string { return " " })
+		return candidates(word, commandNames(), func(string) string { return " " })
 	}
 
 	cmd, ok := lookupCommand(fields[0])
-	if !ok || !cmd.takesTargets() {
+	if !ok {
+		return nil, 0
+	}
+	if cmd.args == argCommand {
+		if len(fields) > 1 {
+			return nil, 0
+		}
+		return candidates(word, commandNames(), func(string) string { return " " })
+	}
+	if !cmd.takesTargets() {
 		return nil, 0
 	}
 	programs := c.names()
@@ -71,6 +75,15 @@ func (c *completer) Do(line []rune, pos int) ([][]rune, int) {
 		}
 		return " "
 	})
+}
+
+func commandNames() []string {
+	names := make([]string, 0, len(commands))
+	for _, cmd := range commands {
+		names = append(names, cmd.name)
+	}
+	slices.Sort(names)
+	return names
 }
 
 func candidates(word string, all []string, suffix func(string) string) ([][]rune, int) {
