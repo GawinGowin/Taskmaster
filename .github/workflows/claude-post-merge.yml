@@ -10,6 +10,9 @@ on:
     types: [completed]
     branches: [main]
 
+# 起点を決めるステップが、レビューを終えた CI の head をこの表示名から読む。
+run-name: Claude Post-merge Review ${{ github.event.workflow_run.head_sha }}
+
 concurrency:
   group: claude-post-merge
   cancel-in-progress: false
@@ -46,15 +49,23 @@ jobs:
         with:
           go-version-file: go.mod
 
-      # workflow_run のペイロードには push の before が無い。
-      # 1 つ前の push で走った CI の head を起点にし、取れなければ直前のコミットにする。
-      - name: Find the previous push on main
+      # concurrency は待機中の実行を取り消すので、1 つ前の push ではなく、最後にレビューを終えた CI の head を起点にする。
+      # run の headSha はイベント時点の main の先頭で、レビューした CI の head と違うことがあるので、表示名から読む。
+      - name: Find the last reviewed commit
         id: base
         run: |
-          base=$(gh run list --workflow CI --branch main --event push --limit 20 \
-            --json databaseId,headSha \
-            --jq '[.[] | select(.databaseId < ${{ github.event.workflow_run.id }})][0].headSha // empty')
-          if [ -z "$base" ] || ! git cat-file -e "${base}^{commit}" 2>/dev/null; then
+          reviewed=$(gh run list --workflow claude-post-merge.yml --status success --limit 20 \
+            --json displayTitle \
+            --jq '.[].displayTitle | select(test("^Claude Post-merge Review [0-9a-f]{40}$")) | .[-40:]')
+          base=""
+          # CI を再実行すると同じ head でまた来るので、その head は起点にしない。
+          for sha in $reviewed; do
+            if [ "$sha" != "$HEAD_SHA" ] && git merge-base --is-ancestor "$sha" "$HEAD_SHA" 2>/dev/null; then
+              base=$sha
+              break
+            fi
+          done
+          if [ -z "$base" ]; then
             base=$(git rev-parse "${HEAD_SHA}~1")
           fi
           echo "sha=$base" >> "$GITHUB_OUTPUT"
@@ -71,7 +82,7 @@ jobs:
           prompt: |
             あなたは ${{ github.repository }} の main に入った変更を、マージ後に検証するレビュアーです。
             Taskmaster は Go で書いた supervisord 風のプロセス管理デーモンで、fork / exec、シグナル、fd、設定のリロードを扱います。
-            コードは書き換えません。結果は Issue でだけ伝えます。最後の応答は誰も読まないので、気づいたことは全部 Issue に書いてください。
+            コードは書き換えません。結果は Issue でだけ伝えます。最後の応答は実行記録の Artifact に残るだけで誰にも通知されないので、気づいたことは全部 Issue に書いてください。
 
             `wiki/` に設計の文書があります（`Home.md` が入口。ライフサイクル、並行性モデル、本家 supervisord との違い、テストシナリオなど）。
             変更に関係するページを読み、実装がそこに書かれた振る舞いと合っているかを確かめてください。
@@ -105,7 +116,9 @@ jobs:
                前のコメントと判定が変わらないなら、コメントを書かない。
             4. 手順 1 / 2 で報告することが 1 つも無ければ、ここで終了する。
             5. 報告する前に、手順 3 で open のまま残した Issue と突き合わせる。同じ指摘が既にあれば新しく書かず、追記することがあれば `gh issue comment` で書く。
-            6. 新しく起票するのは 1 回の実行で最大 1 件。nit だけでも起票する。
+            6. 新しく起票するのは 1 回の実行で最大 1 件。nit だけでも報告する。
+               nit しか無いときは、手順 3 で open のまま残した `post-merge(nit):` Issue があれば（複数あれば番号の最も大きいもの）、起票せずにその Issue へ `gh issue comment` で足す。コメントには対象のコミット範囲、CI の実行 URL、`## nit` の箇条書きを書く。そうした Issue が無いときだけ起票する。
+               手順 3 で見直すときは、こうしてコメントで足した nit も本文の指摘と同じように 1 つずつ判定する。
                - タイトル: `post-merge: <要約>`。nit しか無いときは `post-merge(nit): <要約>`
                - ラベル: `claude-audit`
                - 本文: 対象のコミット範囲、CI の実行 URL、そのあと `## bug` / `## 疑い` / `## nit` の見出しで分けて箇条書きにする（無い段階の見出しは省く）。指摘ごとにファイルと行・何が起きるか（入力や状態 → 結果）・根拠
