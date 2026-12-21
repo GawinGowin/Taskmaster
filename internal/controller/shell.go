@@ -170,6 +170,9 @@ func NewShell(events chan<- event, done <-chan struct{}, names func() []ProgramN
 		AutoComplete:    newCompleter(names),
 		InterruptPrompt: "^C",
 		EOFPrompt:       "quit",
+
+		// stdin が閉じると readline は打ちかけの行も履歴に書くので、自動保存をやめ、Run が done を見たあとで書く。
+		DisableAutoSaveHistory: true,
 	})
 	if err != nil {
 		return nil, err
@@ -219,6 +222,7 @@ func (s *Shell) Run() error {
 		if s.loopDone() {
 			return nil
 		}
+		s.rl.SaveHistory(line) // 書き込みの失敗は、readline の自動保存と同じく無視する
 		argv := strings.Fields(line)
 		if len(argv) == 0 {
 			continue
