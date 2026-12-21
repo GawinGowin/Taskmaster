@@ -1,0 +1,8 @@
+# 期待: エラー。env ごとエイリアス（env: *e）にしたときも、参照先のキーを検証し、env の行を出す
+# 狙い: アンカーは program の外の未知のキーに置き、参照先がほかの program の env として先に検証されないようにする
+x: &e
+  "A=B": c
+programs:
+  p:
+    cmd: /bin/true
+    env: *e

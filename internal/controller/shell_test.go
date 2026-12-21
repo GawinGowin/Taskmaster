@@ -44,8 +44,8 @@ type testShell struct {
 
 // newTestShell は、Shell を作って Run を別の goroutine で始める。
 //
-// NewShell は readline の Config を中で決めていて、入出力を差し替えられない。
-// そこで、NewShell と同じフィールドの Shell をここで組み立てる。
+// NewShell は os.Stdin と端末を使うので、readline の設定は NewShell と同じ shellConfig から作り、入出力と端末まわりだけを差し替える。
+// Shell も、NewShell と同じフィールドをここで組み立てる。
 // FuncIsTerminal で端末ではないと答えると、readline は raw モードに入らず、Stdin から 1 行ずつ読む。
 // raw モードの出入りは fakeRawMode に差し替える。readline v1.5.1 の RawMode と同じく state を排他なしで読み書きするので、
 // Readline() と並行に rl.Close() を呼ぶと、EnterRawMode と ExitRawMode の衝突を -race が報告する（#23）。
@@ -78,24 +78,20 @@ func newTestShellWith(t *testing.T, events chan event, historyFile string) *test
 		ret:    make(chan error, 1),
 		out:    out,
 	}
-	rl, err := readline.NewEx(&readline.Config{
-		Prompt:         "taskmaster> ",
-		Stdin:          pr,
-		Stdout:         out,
-		Stderr:         io.Discard,
-		HistoryFile:    historyFile,
-		FuncIsTerminal: func() bool { return false },
-		FuncMakeRaw:    raw.enter,
-		FuncExitRaw:    raw.exit,
-		Listener: readline.FuncListener(func(line []rune, _ int, _ rune) ([]rune, int, bool) {
-			ts.editMu.Lock()
-			ts.editing = string(line)
-			ts.editMu.Unlock()
-			return nil, 0, false
-		}),
-
-		DisableAutoSaveHistory: true,
+	cfg := shellConfig(pr, func() []ProgramName { return nil }, historyFile)
+	cfg.Stdout = out
+	cfg.Stderr = io.Discard
+	cfg.FuncIsTerminal = func() bool { return false }
+	cfg.FuncMakeRaw = raw.enter
+	cfg.FuncExitRaw = raw.exit
+	cfg.AutoComplete = nil // 端末でないと幅が 0 で、Tab で readline の補完が panic する。補完は TestCompleter で見る
+	cfg.Listener = readline.FuncListener(func(line []rune, _ int, _ rune) ([]rune, int, bool) {
+		ts.editMu.Lock()
+		ts.editing = string(line)
+		ts.editMu.Unlock()
+		return nil, 0, false
 	})
+	rl, err := readline.NewEx(cfg)
 	if err != nil {
 		t.Fatalf("readline.NewEx: %v", err)
 	}
@@ -343,7 +339,9 @@ func TestShell_EOFPrintsQuitReply(t *testing.T) {
 		t.Fatal("reply が nil。ループは Ctrl-D の quit に応答を返せない")
 	}
 	req.reply <- []string{line}
-	ts.waitExit(t)
+	if err := ts.waitExit(t); err != nil {
+		t.Errorf("Run = %v, want nil", err)
+	}
 	if got := ts.out.String(); !strings.Contains(got, line) {
 		t.Errorf("出力 = %q, want %q を含む", got, line)
 	}
@@ -368,7 +366,9 @@ func TestShell_QuitReplyAndDoneTogether(t *testing.T) {
 		req := ts.recvRequest(t)
 		req.reply <- []string{line}
 		ts.closeLoop()
-		ts.waitExit(t)
+		if err := ts.waitExit(t); err != nil {
+			t.Errorf("Run = %v, want nil", err)
+		}
 		if got := ts.out.String(); !strings.Contains(got, line) {
 			t.Fatalf("%d 回目: 出力 = %q, want %q を含む", i, got, line)
 		}
@@ -450,7 +450,9 @@ func TestShell_DoneKeepsPartialLineOutOfHistory(t *testing.T) {
 	go io.WriteString(ts.in, "help") // 改行なし
 	ts.waitEditing(t, "help")
 	ts.closeLoop()
-	ts.waitExit(t)
+	if err := ts.waitExit(t); err != nil {
+		t.Errorf("Run = %v, want nil", err)
+	}
 	if got := readHistory(t, history); got != "" {
 		t.Errorf("履歴ファイル = %q, want 空", got)
 	}
@@ -465,7 +467,9 @@ func TestShell_HistorySavesEnteredLine(t *testing.T) {
 	ts.write(t, "help")
 	waitFor(t, func() bool { return strings.Contains(ts.out.String(), "<target> is") }, "help の一覧が出ない")
 	ts.closeLoop()
-	ts.waitExit(t)
+	if err := ts.waitExit(t); err != nil {
+		t.Errorf("Run = %v, want nil", err)
+	}
 	if got, want := readHistory(t, history), "help\n"; got != want {
 		t.Errorf("履歴ファイル = %q, want %q", got, want)
 	}
@@ -488,7 +492,9 @@ func TestShell_DoneWhileSending(t *testing.T) {
 	ts.write(t, "status")
 	time.Sleep(wait / 10) // シェルが送信で止まるまで待つ。誰も events を受信しない
 	ts.closeLoop()
-	ts.waitExit(t)
+	if err := ts.waitExit(t); err != nil {
+		t.Errorf("Run = %v, want nil", err)
+	}
 }
 
 // TestShell_DoneWhileWaitingReply は、応答を待っている間に done が閉じたら、Run が戻ることを見る。
@@ -499,7 +505,9 @@ func TestShell_DoneWhileWaitingReply(t *testing.T) {
 	ts.write(t, "status")
 	ts.recvRequest(t) // 応答は返さない
 	ts.closeLoop()
-	ts.waitExit(t)
+	if err := ts.waitExit(t); err != nil {
+		t.Errorf("Run = %v, want nil", err)
+	}
 }
 
 // TestShell_DoneWhileFollowing は、logs の追従中に done が閉じたら、quit を送らずに Run が戻ることを見る。

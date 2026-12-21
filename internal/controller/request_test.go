@@ -146,6 +146,8 @@ func TestRequest_BadArgs(t *testing.T) {
 		{CmdReload, []string{":0"}, []string{"reload: takes no arguments"}},
 		{CmdStart, nil, []string{"start: requires a target", "start <target>..."}},
 		{CmdHelp, nil, []string{"unknown command"}},
+		{CmdHelp, []string{"x:y"}, []string{"unknown command"}},
+		{CmdHelp, []string{"a", "b"}, []string{"unknown command"}},
 	} {
 		if got := request(t, c, tc.cmd, tc.targets...); !slices.Equal(got, tc.want) {
 			t.Errorf("%s %q = %q, want %q", cmdName(tc.cmd), tc.targets, got, tc.want)
