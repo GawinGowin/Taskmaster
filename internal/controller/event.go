@@ -46,6 +46,7 @@ const (
 	CmdStatus
 	CmdLogs
 	CmdReload
+	CmdDescribe
 	CmdQuit
 	CmdHelp // シェルの表で help を表す。ループには送らない
 )

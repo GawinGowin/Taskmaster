@@ -6,6 +6,7 @@ import (
 	"os"
 	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 	"syscall"
 
@@ -40,6 +41,18 @@ func (c *Autorestart) UnmarshalYAML(n *yaml.Node) error {
 	return nil
 }
 
+func (c Autorestart) String() string {
+	switch c {
+	case Unexpected:
+		return "unexpected"
+	case Always:
+		return "always"
+	case Never:
+		return "never"
+	}
+	return "unknown setting"
+}
+
 type ExitCodes []int
 
 func (c *ExitCodes) UnmarshalYAML(n *yaml.Node) error {
@@ -69,6 +82,14 @@ func (c *ExitCodes) UnmarshalYAML(n *yaml.Node) error {
 	}
 	*c = ExitCodes{x}
 	return nil
+}
+
+func (c ExitCodes) String() string {
+	s := make([]string, len(c))
+	for i, v := range c {
+		s[i] = strconv.Itoa(v)
+	}
+	return strings.Join(s, ", ")
 }
 
 type Stopsignal syscall.Signal

@@ -71,6 +71,22 @@ func (c *Controller) handleRequest(ev evRequest) []string {
 			return []string{"reload: ERROR (shutting down)"}
 		}
 		return c.reload("shell")
+	case CmdDescribe: // 引数あり
+		if len(targets) == 0 {
+			return []string{"describe: requires a target"}
+		}
+		ps, errs := c.resolve(targets)
+		if len(errs) > 0 {
+			return errs
+		}
+		description := []string{}
+		for i, p := range ps {
+			description = append(description, p.Describe(time.Now())...)
+			if len(ps) > 1 && i != len(ps)-1 {
+				description = append(description, "")
+			}
+		}
+		return description
 	case CmdQuit: // 引数無し
 		n, stoptime := c.beginShutdown("cmd", slog.String("cmd", "quit"))
 		noun := "processes"
