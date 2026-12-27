@@ -637,14 +637,15 @@ func TestParseLine(t *testing.T) {
 
 // TestHelpText は、一覧と help start / help logs の文面が wiki の Shell-Commands.md の help の節と同じであることを見る。
 func TestHelpText(t *testing.T) {
-	wantList := `status  [<target>...]  show status (all processes when no target)
-start   <target>...    start processes
-stop    <target>...    stop processes
-restart <target>...    stop processes, then start them
-reload                 reread the config file and apply the changes
-quit                   stop all processes and exit (also Ctrl-D)
-logs    [<target>...]  follow output of processes (q to go back)
-help    [<command>]    show this list, or details of <command>
+	wantList := `status    [<target>...]  show status (all processes when no target)
+start     <target>...    start processes
+stop      <target>...    stop processes
+restart   <target>...    stop processes, then start them
+reload                   reread the config file and apply the changes
+quit                     stop all processes and exit (also Ctrl-D)
+logs      [<target>...]  follow output of processes (q to go back)
+describe  <target>...    show the settings, state and last 5 transitions of processes
+help      [<command>]    show this list, or details of <command>
 
 <target> is <name>, <name>:<index> or all`
 	if got := helpList(); got != wantList {
