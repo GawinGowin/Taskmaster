@@ -15,7 +15,7 @@ func TestCompleter(t *testing.T) {
 		want   []string
 		length int
 	}{
-		{"", []string{"help ", "logs ", "quit ", "reload ", "restart ", "start ", "status ", "stop "}, 0},
+		{"", []string{"describe ", "help ", "logs ", "quit ", "reload ", "restart ", "start ", "status ", "stop "}, 0},
 		{"st", []string{"art ", "atus ", "op "}, 2},
 		{"start ", []string{"all ", "db ", "front ", "nginx"}, 0},
 		{"start ng", []string{"inx"}, 2},
@@ -30,7 +30,7 @@ func TestCompleter(t *testing.T) {
 		{"logs ", []string{"all ", "db ", "front ", "nginx"}, 0},
 		{"reload ", nil, 0},
 		{"quit ", nil, 0},
-		{"help ", []string{"help ", "logs ", "quit ", "reload ", "restart ", "start ", "status ", "stop "}, 0},
+		{"help ", []string{"describe ", "help ", "logs ", "quit ", "reload ", "restart ", "start ", "status ", "stop "}, 0},
 		{"help st", []string{"art ", "atus ", "op "}, 2},
 		{"help sto", []string{"p "}, 3},
 		{"help x", nil, 1},

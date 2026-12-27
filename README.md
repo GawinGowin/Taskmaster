@@ -150,6 +150,19 @@ grep -E 'PPid|Umask' /proc/<pid>/status                         # 1 本の親と
 > [!WARNING]
 > `ps -g` はプロセスグループでは絞れない（procps ではセッションか実効グループ名で選ぶ）。プロセスグループで選ぶのは `pgrep -g`。
 
+### 残った子を見張る
+
+taskmasterd が SIGKILL やデバッガの停止ボタンで強制終了されると、子を止める処理は動かず、子が残ることがある。
+次の 1 行は、親がいなくなった（親の pid が 1 になった）子だけを 2 秒ごとに表示する。見出しの行だけなら、残りは無い。
+
+```sh
+watch -n 2 'ps -eo pid,ppid,etime,pcpu,args | awk "NR==1 || (\$2==1 && /scripts\/test\.sh|for n in 1 2 3|__debug_bin|taskmasterd/)"'
+```
+
+- 対象は `scripts/test.sh`、`configs/minimal.yaml` の `for` のループ、taskmasterd 本体（デバッガがビルドした `__debug_bin*` を含む）。ほかの `cmd` を使う program は、`/ /` の中に `|` で足す
+- 残った子は `kill -TERM -- -<pid>` で止める。pid の前の `-` はプロセスグループ宛の意味で、孫まで届く
+- デバッグを終えるときは、停止ボタンの前にプロンプトで `quit` を打てば子は残らない
+
 ## 設定ファイル
 
 YAML で書く。1 ファイルにつき 1 つの YAML ドキュメント（`---` で区切った複数ドキュメントは受け付けない）。

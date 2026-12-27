@@ -98,6 +98,15 @@ var commands = []shellCommand{
   Output written before logs is in the output files.`,
 	},
 	{
+		name: "describe", cmd: CmdDescribe, args: argSomeTargets, argText: "<target>...",
+		summary: "show the settings, state and last 5 transitions of processes",
+		detail: `  Show the settings, state and last 5 transitions of processes.
+  Transitions are listed from newest to oldest.
+  Pid and Uptime are shown only while the child exists (STARTING, RUNNING, STOPPING).
+  Stdout and Stderr show the paths of the output files, not their contents.
+  A field with no value is shown as -.`,
+	},
+	{
 		name: "help", cmd: CmdHelp, args: argCommand, argText: "[<command>]",
 		summary: "show this list, or details of <command>",
 		detail:  `  Show the list of commands, or details of <command>.`,
@@ -138,7 +147,7 @@ func (c shellCommand) checkArgs(args []string) error {
 func helpList() string {
 	var b strings.Builder
 	for _, c := range commands {
-		fmt.Fprintf(&b, "%-7s %-13s  %s\n", c.name, c.argText, c.summary)
+		fmt.Fprintf(&b, "%-9s %-13s  %s\n", c.name, c.argText, c.summary)
 	}
 	b.WriteString("\n<target> is <name>, <name>:<index> or all")
 	return b.String()

@@ -166,6 +166,7 @@ func (c *Controller) run(logger *slog.Logger) {
 			if ev.err == nil {
 				ok = isExpected(ev.ps, p.Spec().Exitcodes)
 			}
+			p.SetLastExit(msg)
 			// evStartTimeElapsed より先に届いても、starttime を満たしていれば起動は成功している。
 			if p.State() == process.Starting && ev.when.Sub(p.Started()) >= time.Duration(p.Spec().Starttime)*time.Second {
 				c.running(p)
@@ -292,6 +293,7 @@ func (c *Controller) to(lvl slog.Level, p *process.Process, next process.State, 
 	a = append(a, attrs...)
 	p.SetState(next)
 	c.logger.LogAttrs(context.Background(), lvl, "transition", a...)
+	p.AddTransition(from, next, attrs)
 }
 
 func (c *Controller) running(p *process.Process) {
