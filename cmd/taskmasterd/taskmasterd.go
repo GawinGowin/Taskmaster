@@ -10,6 +10,7 @@ import (
 
 	"taskmaster/internal/config"
 	"taskmaster/internal/controller"
+	"taskmaster/internal/notify"
 	"taskmaster/internal/process"
 )
 
@@ -18,6 +19,7 @@ var (
 	logPath     = flag.String("l", "taskmasterd.log", "path to event log file")
 	showVersion = flag.Bool("V", false, "print version and exit")
 	noShell     = flag.Bool("noshell", false, "run without the control shell; stop with SIGINT or SIGTERM")
+	syslog      = flag.String("syslog-level", "", "lowest event level to send to syslog: error, warn or info; empty disables it")
 )
 
 var (
@@ -66,7 +68,9 @@ func run() error {
 	if flag.NArg() > 0 {
 		return &usageError{fmt.Sprintf("unexpected argument: %q", flag.Arg(0))}
 	}
-
+	if _, ok := notify.AvailableSysloglvl[*syslog]; !ok && *syslog != "" {
+		return &usageError{fmt.Sprintf("invalid value %q for flag -syslog-level: must be error, warn or info", *syslog)}
+	}
 	cfg, err := config.Load(*cfgPath)
 	if err != nil {
 		return err
@@ -80,7 +84,12 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	logger := slog.New(slog.NewTextHandler(logfile, nil))
+	logHandler := slog.NewTextHandler(logfile, nil)
+	handler, err := notify.WithSyslog(logHandler, *syslog, version)
+	if err != nil {
+		return err
+	}
+	logger := slog.New(handler)
 
 	var shell *controller.Shell
 	if !*noShell {

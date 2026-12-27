@@ -23,6 +23,7 @@ make build                                  # _output/bin/taskmasterd
 | `-c <path>` | 設定ファイル（既定 `taskmasterd.yaml`） |
 | `-l <path>` | イベントログのファイル（既定 `taskmasterd.log`、カレントディレクトリ）。追記で開き、開けなければ子を 1 つも起動せずに終了する |
 | `-noshell` | 制御シェルを出さない。SIGINT / SIGTERM を受けるまで監視を続ける |
+| `-syslog-level <値>` | イベントログのうち、選んだレベル以上の行を、同じ機械の syslog にも送る。値は `error` / `warn` / `info`。付けなければ送らない（[syslog への送信](#syslog-への送信)） |
 | `-V` | バージョンを表示して終了 |
 
 制御シェルは stdin を読み、読み切ったら Ctrl-D と同じく `quit` で終了する。
@@ -77,6 +78,23 @@ tac taskmasterd.log | sed '/msg=startup/q' | tac             # 今回の起動�
 > 2 つをつなぐ鍵は pid（`msg=spawn` の行が pid と `name:index` の対応を持つ）。
 
 `msg` の語彙・属性・レベルの付け方は wiki の[イベントログ](https://github.com/GawinGowin/Taskmaster/wiki/Event-Log)にある。
+
+### syslog への送信
+
+`-syslog-level` を付けて起動し、届いた行を別の端末の `journalctl` で見る（systemd の journal が syslog を受けている機械の場合）。
+
+```sh
+./_output/bin/taskmasterd -c <config.yaml> -syslog-level warn
+
+journalctl -f -t taskmasterd -o cat                          # 別の端末で、届くたびに表示する（Ctrl-C で終わる）
+journalctl -t taskmasterd -o cat                             # これまでに届いた行を全部見る
+```
+
+```
+version=0fb20da level=ERROR msg=transition id=earlyexit:0 from=BACKOFF to=FATAL gen=3 retries=3 startretries=2
+```
+
+行の先頭は、`time` の代わりに taskmasterd のバージョンになる。届いた時刻も見るときは `-o cat` を外す。
 
 ## 子の出力
 
