@@ -7,7 +7,7 @@
       "request": "launch",
       "mode": "auto",
       "program": "${workspaceFolder}/cmd/taskmasterd/taskmasterd.go",
-      "args": ["-c", "${workspaceFolder}/configs/taskmasterd.yaml"],
+      "args": ["-c", "${workspaceFolder}/configs/minimal.yaml"],
       "console": "integratedTerminal",
       "preLaunchTask": "go_build"
     },

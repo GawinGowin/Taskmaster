@@ -7,8 +7,8 @@ programs:
         "-c",
         "for n in 1 2 3 4 5; do date +%T; date +%T 1>&2; sleep 1; done",
       ]
-    stdout: ./logs/tm-hello.out
-    stderr: ./logs/tm-hello.err
+    stdout: ${TM_ROOT}/logs/tm-hello.out
+    stderr: ${TM_ROOT}/logs/tm-hello.err
     # autorestart: always
 
   quiet:
@@ -16,7 +16,7 @@ programs:
 
   oneshot:
     cmd: ["/bin/echo", "hello from oneshot"]
-    stdout: ./logs/tm-oneshot.out
+    stdout: ${TM_ROOT}/logs/tm-oneshot.out
 
   fails:
     cmd: ["/bin/sh", "-c", "exit 3"]
@@ -24,4 +24,4 @@ programs:
   manual:
     cmd: ["/bin/echo", "この行は出ない"]
     autostart: false
-    stdout: ./logs/tm-manual.out
+    stdout: ${TM_ROOT}/logs/tm-manual.out
