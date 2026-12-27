@@ -7,6 +7,9 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
+	"os/user"
+	"strconv"
+	"syscall"
 
 	"taskmaster/internal/config"
 	"taskmaster/internal/controller"
@@ -17,6 +20,7 @@ import (
 var (
 	cfgPath     = flag.String("c", "taskmasterd.yaml", "path to config file")
 	logPath     = flag.String("l", "taskmasterd.log", "path to event log file")
+	runAs       = flag.String("u", "", "user to switch to before starting programs; ignored unless started as root")
 	showVersion = flag.Bool("V", false, "print version and exit")
 	noShell     = flag.Bool("noshell", false, "run without the control shell; stop with SIGINT or SIGTERM")
 	syslog      = flag.String("syslog-level", "", "lowest event level to send to syslog: error, warn or info; empty disables it")
@@ -125,4 +129,35 @@ func run() error {
 		err = errors.Join(fmt.Errorf("shell: %w", serr), err)
 	}
 	return err
+}
+
+func dropPrivileges(name string) error {
+	if name == "" || os.Geteuid() != 0 {
+		return nil
+	}
+	u, err := user.Lookup(name)
+	if err != nil {
+		return err
+	}
+	groups, err := u.GroupIds()
+	if err != nil {
+		return err
+	}
+	groupids := []int{}
+	for _, g := range groups {
+		i, err := strconv.Atoi(g)
+		if err != nil {
+			return err
+		}
+		groupids = append(groupids, i)
+	}
+	if err := syscall.Setgroups(groupids); err != nil {
+		return err
+	}
+	uid, err1 := strconv.Atoi(u.Uid)
+	gid, err2 := strconv.Atoi(u.Gid)
+	if err := errors.Join(err1, err2); err != nil {
+		return err
+	}
+	return errors.Join(syscall.Setgid(gid), syscall.Setuid(uid))
 }
