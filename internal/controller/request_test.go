@@ -261,12 +261,16 @@ func TestRequest_Describe(t *testing.T) {
 		})
 	}
 
-	for target, want := range map[string]string{
-		"nosuch":    "nosuch: ERROR (no such program)",
-		"healthy:5": "healthy:5: ERROR (no such process, numprocs is 2)",
+	for _, tc := range []struct {
+		targets []string
+		want    string
+	}{
+		{[]string{"nosuch"}, "nosuch: ERROR (no such program)"},
+		{[]string{"healthy:5"}, "healthy:5: ERROR (no such process, numprocs is 2)"},
+		{[]string{"manual:0", "nosuch"}, "nosuch: ERROR (no such program)"},
 	} {
-		if got := request(t, c, CmdDescribe, target); !slices.Equal(got, []string{want}) {
-			t.Errorf("describe %s = %q, want %q", target, got, []string{want})
+		if got := request(t, c, CmdDescribe, tc.targets...); !slices.Equal(got, []string{tc.want}) {
+			t.Errorf("describe %q = %q, want %q", tc.targets, got, []string{tc.want})
 		}
 	}
 }
