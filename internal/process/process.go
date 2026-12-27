@@ -232,7 +232,8 @@ func (p *Process) SetStartAfterStop(by string) {
 	p.startAfterStop = by
 }
 
-// reload で retired から戻すときだけ呼ぶ。gen と最後の pid は残し、ほかを作ったばかりと同じ状態に戻す
+// reload で retired から戻すときだけ呼ぶ。gen と最後の pid、describe で見せる lastExit と history は残し、
+// ほかを作ったばかりと同じ状態に戻す
 func (p *Process) Renew() {
 	p.state = Stopped
 	p.retries = 0
