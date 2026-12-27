@@ -179,6 +179,20 @@ func TestGenerateDescription_Fields(t *testing.T) {
 					"  20:01:03  BACKOFF  -> STARTING",
 			},
 		},
+		{
+			name: "空白を含む属性の値だけ引用符で囲む",
+			setup: func(p *Process) {
+				p.history = []Transition{{
+					time: describeNow, from: Starting, next: Backoff, attrs: []slog.Attr{
+						slog.String("err", "fork/exec /nonexistent: no such file or directory"), slog.Int("retries", 1),
+					},
+				}}
+			},
+			want: map[string]string{
+				"Transitions": "Transitions:\n" +
+					"  20:02:00  STARTING -> BACKOFF   err=\"fork/exec /nonexistent: no such file or directory\" retries=1",
+			},
+		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			p := describeProc()

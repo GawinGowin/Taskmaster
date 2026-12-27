@@ -323,7 +323,11 @@ func (p *Process) Describe(now time.Time) []string {
 		for _, h := range slices.Backward(p.history) {
 			attr := ""
 			for _, a := range h.attrs {
-				attr += fmt.Sprintf("%s=%s ", a.Key, a.Value)
+				format := "%s=%s "
+				if strings.Contains(a.Value.String(), " ") {
+					format = "%s=%q "
+				}
+				attr += fmt.Sprintf(format, a.Key, a.Value)
 			}
 			line := fmt.Sprintf("  %s  %-8s -> %-8s  %s", h.time.Format(time.TimeOnly), h.from, h.next, attr)
 			b.WriteString(strings.TrimRight(line, " "))
