@@ -1,0 +1,11 @@
+programs:
+  # kill すると予期しない終了（WARN）になり、起動し直す
+  healthy:
+    cmd: ["/bin/sleep", "100000"]
+    starttime: 1
+    autorestart: unexpected
+  # start すると約 0.5 秒で FATAL（ERROR）になる
+  fails:
+    cmd: ["/bin/sh", "-c", "exit 3"]
+    autostart: false
+    startretries: 1
