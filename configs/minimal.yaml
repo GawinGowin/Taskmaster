@@ -1,4 +1,4 @@
-# ./_output/bin/taskmasterd -c configs/minimal.yaml
+# TM_ROOT=$PWD ./_output/bin/taskmasterd -c configs/minimal.yaml
 programs:
   hello:
     cmd:

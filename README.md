@@ -8,7 +8,7 @@
 > `autorestart` / `exitcodes` で上げ直す。`starttime` 内に死んだ起動失敗は BACKOFF を挟んで再試行し、`startretries` を超えると FATAL。
 > SIGINT / SIGTERM を受けると全 program を `stopsignal` → `stoptime` 経過で SIGKILL の順に止めてから終了する（どちらもプロセスグループ宛）。
 > 遷移・起動・SIGKILL・受けたシグナルは[イベントログ](#イベントログ)のファイルに 1 行ずつ追記する。`umask` は子にだけ効く。
-> 制御シェルでは `status` / `start` / `stop` / `restart` / `reload` / `quit` が使える。
+> 制御シェルでは `status` / `start` / `stop` / `restart` / `reload` / `quit` / `logs` / `describe` が使える。
 > SIGHUP かシェルの `reload` で設定ファイルを読み直し、program ごとの差分だけを反映する。変わっていない program のプロセスは再起動しない。
 
 ## ビルドと実行
@@ -44,7 +44,7 @@ printf 'status\nquit\n' | ./_output/bin/taskmasterd -c <config.yaml>  # パイ�
 
 - `configs/taskmasterd.yaml` — `scripts/test.sh` を被験プロセスにした 11 program と、フルバッファの python（`fullbuf`）。`${TM_ROOT}` を使うので、
   `mise` を通さないときは `TM_ROOT=$PWD ./_output/bin/taskmasterd -c configs/taskmasterd.yaml`
-- `configs/minimal.yaml` — `./logs/` に書く最小例
+- `configs/minimal.yaml` — `${TM_ROOT}/logs/` に書く最小例。`TM_ROOT` の渡し方は `configs/taskmasterd.yaml` と同じ
 
 `python3 scripts/check-defense.py` は、ディフェンスで試される操作（子の kill、起動しないプロセス、大量の出力、変な入力、起動し直したあとの上キーの履歴、Ctrl-D / `quit` / SIGTERM での終了）を、
 `configs/taskmasterd.yaml` で起動した taskmasterd に擬似端末越しに打って確かめる。先に `make build` が要る。約 1 分半かかる。
