@@ -84,6 +84,8 @@ func newTestShellWith(t *testing.T, events chan event, historyFile string) *test
 	cfg.Stderr = io.Discard
 	cfg.FuncIsTerminal = func() bool { return false }
 	cfg.FuncGetWidth = func() int { return -1 }
+	// readline は SIGWINCH のコールバックを排他なしのパッケージ変数に置くので、Shell を何度も作るテストでは race になる。
+	cfg.FuncOnWidthChanged = func(func()) {}
 	cfg.FuncMakeRaw = raw.enter
 	cfg.FuncExitRaw = raw.exit
 	cfg.Listener = readline.FuncListener(func(line []rune, _ int, _ rune) ([]rune, int, bool) {
