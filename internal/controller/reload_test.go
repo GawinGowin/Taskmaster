@@ -705,14 +705,16 @@ func TestReload_ReaddAfterStopped(t *testing.T) {
 // status が作ったばかりのプロセスと同じ STOPPED と not started を出すことを見る。
 // 消したプロセスを状態ごと使い回すと、直した cmd で足し直しても、前の代の FATAL と起動失敗の文言が残る。
 // gen は前の代から続くので、start すると gen=2 で起動する。
+// describe には、消す前の終わり方と遷移が残る。
 func TestReload_ReaddAfterTerminal(t *testing.T) {
 	tests := []struct {
-		name  string
-		field string
-		state process.State
+		name     string
+		field    string
+		state    process.State
+		lastExit string
 	}{
-		{name: "EXITED", field: noop, state: process.Exited},
-		{name: "FATAL", field: `cmd: ["/nonexistent"]`, state: process.Fatal},
+		{name: "EXITED", field: noop, state: process.Exited, lastExit: "exit status 0"},
+		{name: "FATAL", field: `cmd: ["/nonexistent"]`, state: process.Fatal, lastExit: "-"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -724,6 +726,15 @@ func TestReload_ReaddAfterTerminal(t *testing.T) {
 			got := request(t, l.c, CmdStatus, "app")
 			if len(got) != 2 || !slices.Equal(strings.Fields(got[1]), []string{"app:0", "STOPPED", "-", "-", "not", "started"}) {
 				t.Errorf("足し直した app の status = %q, want app:0 STOPPED - - not started", got)
+			}
+
+			desc := request(t, l.c, CmdDescribe, "app")
+			if want := "Last Exit:    " + tt.lastExit; !slices.Contains(desc, want) {
+				t.Errorf("足し直した app の describe に %q の行が無い\n%s", want, strings.Join(desc, "\n"))
+			}
+			head := slices.Index(desc, "Transitions:")
+			if head < 0 || !strings.Contains(desc[head+1], "-> "+tt.state.String()) {
+				t.Errorf("足し直した app の Transitions の 1 行目が %s への遷移でない\n%s", tt.state, strings.Join(desc, "\n"))
 			}
 
 			request(t, l.c, CmdStart, "app")

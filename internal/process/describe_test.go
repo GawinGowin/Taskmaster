@@ -79,6 +79,31 @@ func quoted(lines []string) string {
 	return b.String()
 }
 
+// TestAddTransition は、遷移を 5 件まで持ち、6 件目からは一番古いものを捨てることを見る。
+func TestAddTransition(t *testing.T) {
+	for _, tc := range []struct {
+		calls int
+		want  []int64 // 残る遷移が何回目の呼び出しのものか。古い順
+	}{
+		{0, nil},
+		{1, []int64{1}},
+		{5, []int64{1, 2, 3, 4, 5}},
+		{6, []int64{2, 3, 4, 5, 6}},
+	} {
+		p := New(minimal(), "p", 0, nil, nil, nil)
+		for i := range tc.calls {
+			p.AddTransition(Stopped, Starting, []slog.Attr{slog.Int("n", i+1)})
+		}
+		var got []int64
+		for _, h := range p.history {
+			got = append(got, h.attrs[0].Value.Int64())
+		}
+		if !slices.Equal(got, tc.want) {
+			t.Errorf("%d 回呼んだあとに残る遷移 = %v, want %v", tc.calls, got, tc.want)
+		}
+	}
+}
+
 // 項目の順序と桁揃えも含めて、出力の全体を見る。
 func TestGenerateDescription(t *testing.T) {
 	want := strings.Split(`Name:         earlyexit:0

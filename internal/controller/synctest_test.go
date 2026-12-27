@@ -158,6 +158,60 @@ func TestBubble_BackoffDelaysAndFatalRestart(t *testing.T) {
 	})
 }
 
+// TestBubble_Describe は、FATAL になったプロセスの describe が、起動した回数、直前の終わり方、直近 5 件の遷移を出すことを見る。
+// 遷移は to が、終わり方は evExited が記録する。exec に失敗したときは子が無いので、終わり方は - のまま。
+// 続けて 2 回打っても同じ行を返すことも見る。
+func TestBubble_Describe(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		prog     config.Program
+		lastExit string
+	}{
+		{"子がすぐ終わる", exitsAtOnce(2), "exit status 1"},
+		{"exec に失敗する", missing(2), "-"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				b := newBubbleLoop(t, map[string]config.Program{"app": tc.prog})
+				defer b.quit()
+
+				b.request(CmdStart, "app")
+				time.Sleep(time.Minute) // 再試行を使い切って FATAL に入る
+				got := b.request(CmdDescribe, "app:0")
+
+				for _, want := range []string{"State:        FATAL", "Starts:       3", "Last Exit:    " + tc.lastExit} {
+					if !slices.Contains(got, want) {
+						t.Errorf("%q の行が無い\n%s", want, strings.Join(got, "\n"))
+					}
+				}
+
+				head := slices.Index(got, "Transitions:")
+				if head < 0 {
+					t.Fatalf("Transitions の行が無い\n%s", strings.Join(got, "\n"))
+				}
+				var steps []string
+				for _, l := range got[head+1:] {
+					steps = append(steps, strings.Join(strings.Fields(l)[1:4], " "))
+				}
+				want := []string{
+					"BACKOFF -> FATAL",
+					"STARTING -> BACKOFF",
+					"BACKOFF -> STARTING",
+					"STARTING -> BACKOFF",
+					"BACKOFF -> STARTING",
+				}
+				if !slices.Equal(steps, want) {
+					t.Errorf("Transitions = %q, want %q", steps, want)
+				}
+
+				if again := b.request(CmdDescribe, "app:0"); !slices.Equal(again, got) {
+					t.Errorf("2 回目の describe が 1 回目と違う\n1 回目:\n%s\n2 回目:\n%s", strings.Join(got, "\n"), strings.Join(again, "\n"))
+				}
+			})
+		})
+	}
+}
+
 // TestBubble_StopStaysStopped は、autorestart: always のプロセスを STARTING か RUNNING で stop したあと、
 // 1 時間たっても STOPPED のまま起動しないことを見る。
 // その間に、stop で設定した stoptime のタイマーが発火する。STARTING で止めたときは、起動したときに設定した starttime のタイマーも発火する。
