@@ -146,6 +146,7 @@ func TestRequest_BadArgs(t *testing.T) {
 		{CmdReload, []string{"now"}, []string{"reload: takes no arguments"}},
 		{CmdReload, []string{":0"}, []string{"reload: takes no arguments"}},
 		{CmdStart, nil, []string{"start: requires a target", "start <target>..."}},
+		{CmdDescribe, nil, []string{"describe: requires a target", "describe <target>..."}},
 		{CmdHelp, nil, []string{"unknown command"}},
 		{CmdHelp, []string{"x:y"}, []string{"unknown command"}},
 		{CmdHelp, []string{"a", "b"}, []string{"unknown command"}},
@@ -193,6 +194,7 @@ func TestRequest_EveryCommandReplies(t *testing.T) {
 		{CmdRestart, []string{"nosuch"}},
 		{CmdStatus, nil},
 		{CmdReload, nil},
+		{CmdDescribe, []string{"nosuch"}},
 	} {
 		got := request(t, c, tc.cmd, tc.targets...)
 		if len(got) == 0 || slices.Contains(got, "") {
@@ -224,6 +226,48 @@ func TestRequest_StatusErrorsAfterTable(t *testing.T) {
 	got = request(t, c, CmdStatus, "nosuch", "a:5")
 	if !slices.Equal(got, wantErrs) {
 		t.Errorf("status nosuch a:5 = %q, want %q（見出し行なし）", got, wantErrs)
+	}
+}
+
+// TestRequest_Describe は、describe がプロセスごとのまとまりを対象の順に並べ、間を空行 1 行で区切ることを見る。
+// まとまりの中身は internal/process の TestGenerateDescription が見る。
+func TestRequest_Describe(t *testing.T) {
+	c := newLoop(t, map[string]config.Program{"healthy": idle(2), "manual": idle(1)})
+
+	for _, tc := range []struct {
+		name    string
+		targets []string
+		want    []string // Name の行の順
+	}{
+		{"1 プロセス", []string{"manual:0"}, []string{"manual:0"}},
+		{"打った順に並ぶ", []string{"manual:0", "healthy:0"}, []string{"manual:0", "healthy:0"}},
+		{"同じプロセスは最初の 1 回だけ出す", []string{"healthy:1", "healthy"}, []string{"healthy:1", "healthy:0"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got := request(t, c, CmdDescribe, tc.targets...)
+			var names []string
+			for i, l := range got {
+				if name, ok := strings.CutPrefix(l, "Name:"); ok {
+					names = append(names, strings.TrimSpace(name))
+				}
+				beforeName := i+1 < len(got) && strings.HasPrefix(got[i+1], "Name:")
+				if (l == "") != beforeName {
+					t.Errorf("空行が 2 つ目以降の Name の直前だけに入っていない（%d 行目）: %q", i+1, got)
+				}
+			}
+			if !slices.Equal(names, tc.want) {
+				t.Errorf("describe %q の Name = %q, want %q", tc.targets, names, tc.want)
+			}
+		})
+	}
+
+	for target, want := range map[string]string{
+		"nosuch":    "nosuch: ERROR (no such program)",
+		"healthy:5": "healthy:5: ERROR (no such process, numprocs is 2)",
+	} {
+		if got := request(t, c, CmdDescribe, target); !slices.Equal(got, []string{want}) {
+			t.Errorf("describe %s = %q, want %q", target, got, []string{want})
+		}
 	}
 }
 
