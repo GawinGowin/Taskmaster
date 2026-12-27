@@ -316,17 +316,21 @@ func (p *Process) Describe(now time.Time) []string {
 	field("Stdout", string(p.prog.Stdout))
 	field("Stderr", string(p.prog.Stderr))
 
-	b.WriteString("Transitions:\n")
-	for _, h := range slices.Backward(p.history) {
-		attr := ""
-		for _, a := range h.attrs {
-			attr += fmt.Sprintf("%s=%s ", a.Key, a.Value)
-		}
-		line := fmt.Sprintf("  %s  %-8s -> %-8s  %s", h.time.Format(time.TimeOnly), h.from, h.next, attr)
-		b.WriteString(strings.TrimRight(line, " "))
+	b.WriteString("Transitions:")
+	if len(p.history) > 0 {
 		b.WriteByte('\n')
+		for _, h := range slices.Backward(p.history) {
+			attr := ""
+			for _, a := range h.attrs {
+				attr += fmt.Sprintf("%s=%s ", a.Key, a.Value)
+			}
+			line := fmt.Sprintf("  %s  %-8s -> %-8s  %s", h.time.Format(time.TimeOnly), h.from, h.next, attr)
+			b.WriteString(strings.TrimRight(line, " "))
+			b.WriteByte('\n')
+		}
+	} else {
+		b.WriteString("  -")
 	}
-
 	lines := strings.Split(strings.TrimSuffix(b.String(), "\n"), "\n")
 	for i, l := range lines {
 		lines[i] = strings.TrimRight(l, " ")
