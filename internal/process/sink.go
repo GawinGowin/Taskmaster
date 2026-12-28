@@ -85,10 +85,9 @@ func (s *Sink) EnsureOpen() error {
 		return os.ErrClosed
 	}
 	info1, err := os.Stat(s.f.Name())
-	if err != nil {
-		if !errors.Is(err, os.ErrNotExist) {
-			return nil
-		}
+	// -u でユーザーを変えたあとは、書けているファイルのディレクトリをたどれないことがある。
+	if errors.Is(err, os.ErrPermission) {
+		return nil
 	}
 	info2, err := s.f.Stat()
 	if err != nil {
