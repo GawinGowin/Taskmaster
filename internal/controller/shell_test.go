@@ -647,6 +647,7 @@ reload                   reread the config file and apply the changes
 quit                     stop all processes and exit (also Ctrl-D)
 logs      [<target>...]  follow output of processes (q to go back)
 describe  <target>...    show the settings, state and last 5 transitions of processes
+top       [<target>...]  show CPU and memory usage (all processes when no target)
 help      [<command>]    show this list, or details of <command>
 
 <target> is <name>, <name>:<index> or all`
