@@ -29,7 +29,7 @@ func TestState_String(t *testing.T) {
 	}
 }
 
-func TestTable(t *testing.T) {
+func TestStatusTable(t *testing.T) {
 	now := time.Date(2026, 11, 7, 15, 4, 5, 0, time.Local)
 	sts := []Status{
 		{ID: "fails:0", State: Fatal, SpawnErr: "exited too quickly (exit status 3)", Started: now.Add(-time.Minute), Stopped: now.Add(-time.Minute)},
@@ -42,17 +42,17 @@ func TestTable(t *testing.T) {
 		"hello:0    RUNNING   2116593   4s",
 		"manual:0   STOPPED   -         -        not started",
 	}
-	got := Table(sts, now)
+	got := StatusTable(sts, now)
 	if !slices.Equal(got, want) {
-		t.Errorf("Table() =\n%q\nwant\n%q", got, want)
+		t.Errorf("StatusTable() =\n%q\nwant\n%q", got, want)
 	}
 }
 
-func TestTable_Empty(t *testing.T) {
-	got := Table(nil, time.Now())
+func TestStatusTable_Empty(t *testing.T) {
+	got := StatusTable(nil, time.Now())
 	want := []string{"NAME   STATE   PID   UPTIME   INFO"}
 	if !slices.Equal(got, want) {
-		t.Errorf("Table(nil) = %q, want %q", got, want)
+		t.Errorf("StatusTable(nil) = %q, want %q", got, want)
 	}
 }
 
