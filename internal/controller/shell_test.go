@@ -413,6 +413,42 @@ func TestShell_EOFWhileFollowingSendsQuit(t *testing.T) {
 	}
 }
 
+// TestShell_IgnoresNUL は、空のプロンプトに 0x00（Ctrl-Space）が届いても quit を送らず、次の行を読むことを見る。
+func TestShell_IgnoresNUL(t *testing.T) {
+	cases := []struct{ name, in string }{
+		{"1 回", "\x00"},
+		{"直後に入力が続く", "\x00abc\r"},
+		{"押しっぱなし", strings.Repeat("\x00", 300)},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			ts := newTestShell(t)
+
+			go func() {
+				// 端末と同じく 1 バイトずつ届ける
+				for _, b := range []byte(tc.in) {
+					ts.in.Write([]byte{b})
+				}
+				io.WriteString(ts.in, "status\n")
+			}()
+			if req := ts.recvRequest(t); req.cmd != CmdStatus {
+				t.Errorf("cmd = %v, want CmdStatus(%v)", req.cmd, CmdStatus)
+			}
+		})
+	}
+}
+
+// TestShell_IgnoresNULWhileFollowing は、logs の追従中に 0x00 が届いても quit を送らないことを見る。
+func TestShell_IgnoresNULWhileFollowing(t *testing.T) {
+	ts := newTestShell(t)
+	ts.sh.view = process.NewView()
+
+	ts.write(t, "logs")
+	ts.recvRequest(t).reply <- nil
+	go io.WriteString(ts.in, "\x00")
+	ts.noRequest(t)
+}
+
 // TestShell_DoneWhileReading は、Readline() で入力を待っている間に done が閉じたら、
 // quit を送らずに Run が戻ることを見る。
 //

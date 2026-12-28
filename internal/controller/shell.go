@@ -5,6 +5,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -29,6 +30,19 @@ type shellCommand struct {
 	argText string
 	summary string
 	detail  string
+}
+
+type dropNUL struct{ io.ReadCloser }
+
+func (d dropNUL) Read(p []byte) (int, error) {
+	for {
+		n, err := d.ReadCloser.Read(p)
+		kept := len(slices.DeleteFunc(p[:n], func(b byte) bool { return b == 0 }))
+		// 0 バイトで返すことが 100 回続くと bufio.Reader がエラーにして quit になるので、残るまで読み直す。
+		if kept > 0 || n == 0 || err != nil {
+			return kept, err
+		}
+	}
 }
 
 func (c shellCommand) takesTargets() bool {
@@ -196,7 +210,7 @@ func NewShell(events chan<- event, done <-chan struct{}, names func() []ProgramN
 // テストも同じ設定から始め、端末まわりだけを差し替える。
 func shellConfig(stdin io.ReadCloser, names func() []ProgramName, history string, width int) *readline.Config {
 	cfg := &readline.Config{
-		Stdin:           stdin,
+		Stdin:           dropNUL{stdin}, // readline は入力の 0x00 を EOF と区別しないので、0x00 を捨てる処理を加える。
 		Prompt:          "taskmaster> ",
 		HistoryFile:     history,
 		InterruptPrompt: "^C",
