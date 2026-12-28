@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -246,4 +247,21 @@ func TestSink_CloseWhileWriting(t *testing.T) {
 		t.Fatalf("Close: %v", err)
 	}
 	wg.Wait()
+}
+
+// TestSink_EnsureOpenParentIsFile は、親ディレクトリが通常のファイルに置き換わっていたら、
+// 開き直せないエラーを返すことを見る。nil を返すと、名前の無くなったファイルに書き続ける子が RUNNING になる。
+func TestSink_EnsureOpenParentIsFile(t *testing.T) {
+	s, path := newTestSink(t)
+	dir := filepath.Dir(path)
+	if err := os.RemoveAll(dir); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(dir, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := s.EnsureOpen(); !errors.Is(err, syscall.ENOTDIR) {
+		t.Errorf("EnsureOpen = %v, want ENOTDIR", err)
+	}
 }
