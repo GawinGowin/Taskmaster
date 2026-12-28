@@ -180,7 +180,8 @@ func TestStart_ReopenLosesNoLine(t *testing.T) {
 	}
 }
 
-// TestStart_ReopenFailureIsStartFailure は、出力ファイルを開き直せないときに、起動失敗として BACKOFF に入ることを見る。
+// TestStart_ReopenFailureIsStartFailure は、出力ファイルを開き直せないときに、起動失敗として BACKOFF に入り、
+// その行に前の世代の pid が付かないことを見る。
 // 同じファイルに書く app:1 は動き続け、開き直せるようになったら、app:0 の start で両方の出力が新しいファイルに出る。
 func TestStart_ReopenFailureIsStartFailure(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "log")
@@ -206,6 +207,9 @@ func TestStart_ReopenFailureIsStartFailure(t *testing.T) {
 	backoff := mustIndexAfter(t, lines, -1, "msg=transition id=app:0 from=STARTING to=BACKOFF")
 	if !strings.Contains(lines[backoff], out) {
 		t.Errorf("BACKOFF の行に、開けなかったパス %s が無い: %s", out, lines[backoff])
+	}
+	if strings.Contains(lines[backoff], " pid=") {
+		t.Errorf("BACKOFF の行に、起動していない世代の pid が付いている: %s", lines[backoff])
 	}
 
 	if err := os.Mkdir(dir, 0o755); err != nil {
