@@ -53,7 +53,7 @@ func (c *Controller) handleRequest(ev evRequest) []string {
 			sts = append(sts, st)
 		}
 		if len(sts) > 0 {
-			ret = append(ret, process.Table(sts, time.Now())...)
+			ret = append(ret, process.StatusTable(sts, time.Now())...)
 		}
 		ret = append(ret, errs...)
 		return ret

@@ -55,14 +55,14 @@ type Status struct {
 	SpawnErr string
 }
 
-var tableHeader = []string{"NAME", "STATE", "PID", "UPTIME", "INFO"}
+var statusHeader = []string{"NAME", "STATE", "PID", "UPTIME", "INFO"}
 
-// Table は見出し行つきの status の表を返す。列幅は全行から決める。
+// StatusTable は見出し行つきの status の表を返す。列幅は全行から決める。
 // now は経過時間をテストで固定するために受け取る。
-func Table(sts []Status, now time.Time) []string {
+func StatusTable(sts []Status, now time.Time) []string {
 	var buf bytes.Buffer
 	w := tabwriter.NewWriter(&buf, 0, 0, 3, ' ', 0)
-	fmt.Fprintln(w, strings.Join(tableHeader, "\t"))
+	fmt.Fprintln(w, strings.Join(statusHeader, "\t"))
 	for _, st := range sts {
 		fmt.Fprintln(w, strings.Join(st.cells(now), "\t"))
 	}
