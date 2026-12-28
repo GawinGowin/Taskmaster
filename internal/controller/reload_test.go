@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"syscall"
@@ -150,6 +151,41 @@ func pidOf(t *testing.T, c *Controller, id string) int {
 		t.Fatalf("status %s の PID の欄が数でない: %q", id, got[1])
 	}
 	return pid
+}
+
+// starttime: 0 の RUNNING は sh が trap を実行する前にも出るので、SIGTERM を無視し始めるまで待ってから pid を返す。
+func awaitStubborn(t *testing.T, c *Controller, id string) int {
+	t.Helper()
+	awaitState(t, c, id, process.Running)
+	pid := pidOf(t, c, id)
+	deadline := time.Now().Add(3 * time.Second)
+	for !ignoresSignal(t, pid, syscall.SIGTERM) {
+		if time.Now().After(deadline) {
+			t.Fatalf("%s: 3 秒待っても pid %d が SIGTERM を無視しない", id, pid)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	return pid
+}
+
+// SigIgn は 16 進のビット列で、シグナル n は下から n-1 番目のビットに対応する。
+func ignoresSignal(t *testing.T, pid int, sig syscall.Signal) bool {
+	t.Helper()
+	b, err := os.ReadFile(fmt.Sprintf("/proc/%d/status", pid))
+	if err != nil {
+		t.Fatalf("pid %d の status を読めない: %v", pid, err)
+	}
+	for line := range strings.Lines(string(b)) {
+		if v, ok := strings.CutPrefix(line, "SigIgn:"); ok {
+			mask, err := strconv.ParseUint(strings.TrimSpace(v), 16, 64)
+			if err != nil {
+				t.Fatalf("pid %d の SigIgn を読めない: %v", pid, err)
+			}
+			return mask&(1<<(sig-1)) != 0
+		}
+	}
+	t.Fatalf("pid %d の status に SigIgn の行が無い", pid)
+	return false
 }
 
 // cmdlineOf は、/proc/<pid>/cmdline を空白区切りの 1 行にして返す。新しい spec の cmd で起動したかを見る。
@@ -339,7 +375,7 @@ func TestReload_SIGHUP(t *testing.T) {
 // stubborn が STOPPING に留まるあいだ、ループは shutdown 中のまま要求を受ける。
 func TestReload_WhileShuttingDown(t *testing.T) {
 	l := newReloadLoop(t, yamlConfig(yamlProgram("s", stubborn30, quick, stopFast)))
-	awaitState(t, l.c, "s:0", process.Running)
+	awaitStubborn(t, l.c, "s:0")
 	added := yamlConfig(
 		yamlProgram("s", stubborn30, quick, stopFast),
 		yamlProgram("late", noop, manual),
@@ -490,7 +526,7 @@ func TestReload_ChangedBackoff(t *testing.T) {
 // 予約を上書きせず、起動の行が by=shell のまま、新しい spec で起動することを見る。
 func TestReload_ChangedKeepsShellReservation(t *testing.T) {
 	l := newReloadLoop(t, yamlConfig(yamlProgram("s", stubborn30, quick, stopFast)))
-	awaitState(t, l.c, "s:0", process.Running)
+	awaitStubborn(t, l.c, "s:0")
 	request(t, l.c, CmdRestart, "s")
 
 	l.reload(t, yamlConfig(yamlProgram("s", stubborn31, quick, stopFast)))
@@ -620,8 +656,7 @@ func TestReload_RemovedStopsBeforeForgetting(t *testing.T) {
 		yamlProgram("keep", noop, manual),
 		yamlProgram("s", stubborn30, quick, stopFast),
 	))
-	awaitState(t, l.c, "s:0", process.Running)
-	pid := pidOf(t, l.c, "s:0")
+	pid := awaitStubborn(t, l.c, "s:0")
 	t.Cleanup(func() { syscall.Kill(-pid, syscall.SIGKILL) }) // 失敗したときに子を残さない
 
 	if got, want := l.reload(t, yamlConfig(yamlProgram("keep", noop, manual))),
@@ -655,8 +690,7 @@ func TestReload_RemovedStopsBeforeForgetting(t *testing.T) {
 func TestReload_ReaddWhileStopping(t *testing.T) {
 	src := yamlConfig(yamlProgram("s", stubborn30, quick, stopFast))
 	l := newReloadLoop(t, src)
-	awaitState(t, l.c, "s:0", process.Running)
-	old := pidOf(t, l.c, "s:0")
+	old := awaitStubborn(t, l.c, "s:0")
 
 	l.reload(t, yamlConfig())
 	if got, want := l.reload(t, src), []string{"s: added", "0 unchanged"}; !slices.Equal(got, want) {
