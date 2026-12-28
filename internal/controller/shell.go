@@ -107,6 +107,14 @@ var commands = []shellCommand{
   A field with no value is shown as -.`,
 	},
 	{
+		name: "top", cmd: CmdTop, args: argTargets, argText: "[<target>...]",
+		summary: "show CPU and memory usage (all processes when no target)",
+		detail: `  Show CPU and memory usage of processes (all processes when no target).
+  CPU%, TIME and RSS are totals of the process group, and PROCS is its size.
+  CPU% is TIME divided by the time since the child started. RSS is in KiB.
+  Values are shown only while the child exists (STARTING, RUNNING, STOPPING).`,
+	},
+	{
 		name: "help", cmd: CmdHelp, args: argCommand, argText: "[<command>]",
 		summary: "show this list, or details of <command>",
 		detail:  `  Show the list of commands, or details of <command>.`,
