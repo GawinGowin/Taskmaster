@@ -84,12 +84,12 @@ func run() error {
 		return fmt.Errorf("log file: %w", err)
 	}
 	defer logfile.Close()
-	c, err := controller.New(*cfgPath, cfg)
-	if err != nil {
-		return err
-	}
 	logHandler := slog.NewTextHandler(logfile, nil)
 	handler, err := notify.WithSyslog(logHandler, *syslog, version)
+	if err != nil {
+		return fmt.Errorf("syslog handler: %w", err)
+	}
+	c, err := controller.New(*cfgPath, cfg)
 	if err != nil {
 		return err
 	}
@@ -97,6 +97,7 @@ func run() error {
 	if err != nil {
 		return errors.Join(fmt.Errorf("drop privileges: %w", err), c.Close())
 	}
+
 	logger := slog.New(handler)
 
 	var shell *controller.Shell
