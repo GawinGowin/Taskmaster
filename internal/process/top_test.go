@@ -71,6 +71,19 @@ func TestTop(t *testing.T) {
 	}
 }
 
+// TestTop_ProcUnreadable は、/proc を開けないときに、表の代わりにエラーの 1 行だけを返すことを見る。
+func TestTop_ProcUnreadable(t *testing.T) {
+	orig := procMountPoint
+	t.Cleanup(func() { procMountPoint = orig })
+	procMountPoint = filepath.Join(t.TempDir(), "nosuch")
+
+	got := Top([]*Process{New(minimal(), "manual", 0, nil, nil, nil)})
+	want := []string{"top: ERROR (open " + procMountPoint + ": no such file or directory)"}
+	if !slices.Equal(got, want) {
+		t.Errorf("Top() = %q, want %q", got, want)
+	}
+}
+
 func groupRSS(t *testing.T, pgid int) (bytes, procs int) {
 	t.Helper()
 	dirs, err := filepath.Glob("/proc/[0-9]*")

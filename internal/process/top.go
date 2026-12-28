@@ -15,12 +15,12 @@ import (
 )
 
 const (
-	procMountPoint = "/proc"
-	clockTick      = 10 * time.Millisecond // utime と stime の単位。Go が対応する Linux では USER_HZ が 100（man 5 proc_pid_stat）
+	clockTick = 10 * time.Millisecond // utime と stime の単位。Go が対応する Linux では USER_HZ が 100（man 5 proc_pid_stat）
 )
 
 var (
-	topHeader = []string{"NAME", "PID", "CPU%", "TIME", "RSS", "PROCS"}
+	procMountPoint = "/proc" // 読めないときの行を確かめるテストが差し替える
+	topHeader      = []string{"NAME", "PID", "CPU%", "TIME", "RSS", "PROCS"}
 )
 
 type usage struct {
