@@ -107,6 +107,7 @@ func (p *Process) buildCmd() (cmd *exec.Cmd) {
 // exec.Cmd は wait の中にだけ閉じ込め、p には *os.Process しか残さない。
 // cmd.Wait() が書き込む cmd.ProcessState をループ側から読めないようにするため。
 func (p *Process) Start() (wait func() (*os.ProcessState, error), err error) {
+	p.proc = nil // どこで失敗しても、前の世代の pid をこの世代のものとして出さない
 	cmd := p.buildCmd()
 
 	var w1, r1 *os.File
@@ -144,7 +145,6 @@ func (p *Process) Start() (wait func() (*os.ProcessState, error), err error) {
 	if err != nil {
 		r1.Close()
 		r2.Close()
-		p.proc = nil
 		return nil, err
 	}
 
