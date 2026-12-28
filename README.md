@@ -22,6 +22,7 @@ make build                                  # _output/bin/taskmasterd
 |---|---|
 | `-c <path>` | 設定ファイル（既定 `taskmasterd.yaml`） |
 | `-l <path>` | イベントログのファイル（既定 `taskmasterd.log`、カレントディレクトリ）。追記で開き、開けなければ子を 1 つも起動せずに終了する |
+| `-u <ユーザー名>` | root で起動したとき、子を起動する前に taskmasterd 自身をこのユーザーに変える。子も同じユーザーで動く。root でなければ何もしない。イベントログと、起動時の設定にある出力ファイルは変わる前に開き、reload は変わったあとのユーザーで行う |
 | `-noshell` | 制御シェルを出さない。SIGINT / SIGTERM を受けるまで監視を続ける |
 | `-syslog-level <値>` | イベントログのうち、選んだレベル以上の行を、同じ機械の syslog にも送る。値は `error` / `warn` / `info`。付けなければ送らない（[syslog への送信](#syslog-への送信)） |
 | `-V` | バージョンを表示して終了 |
