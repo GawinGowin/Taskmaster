@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>taskmaster web demo</title>
+<style>
+  body { font: 15px/1.6 system-ui, sans-serif; max-width: 40rem; margin: 3rem auto; padding: 0 1rem; color: #222; }
+  code, pre { font-family: ui-monospace, monospace; }
+  pre { background: #f4f4f4; padding: .75rem 1rem; border-radius: 6px; overflow-x: auto; }
+  .ok { color: #1a7f37; } .ng { color: #cf222e; }
+</style>
+</head>
+<body>
+<h1>taskmaster web demo</h1>
+<p>このページは nginx が <code>configs/web/public/</code> から返しています。
+下の値は nginx が <code>/api/</code> を python の <code>app.py</code> に流した結果で、2 秒ごとに取り直します。</p>
+<p>API: <strong id="state">…</strong></p>
+<pre id="out">loading…</pre>
+<p>制御シェルで <code>stop api</code> と打つと 503 に、<code>start api</code> で戻ります。
+<code>kill</code> で落としても taskmasterd が上げ直すので、pid が変わるのが見えます。</p>
+<script>
+async function poll() {
+  const state = document.getElementById("state");
+  const out = document.getElementById("out");
+  try {
+    const res = await fetch("/api/env");
+    const body = await res.json();
+    state.textContent = res.ok ? "up" : `down (${res.status})`;
+    state.className = res.ok ? "ok" : "ng";
+    out.textContent = JSON.stringify(body, null, 2);
+  } catch (e) {
+    state.textContent = "unreachable";
+    state.className = "ng";
+    out.textContent = String(e);
+  }
+}
+poll();
+setInterval(poll, 2000);
+</script>
+</body>
+</html>

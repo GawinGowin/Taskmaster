@@ -8,3 +8,17 @@ pipx ='1.8.0'
 
 [env]
 TM_ROOT = "{{config_root}}"
+
+[tasks.build]
+description = "taskmasterd をビルドする（_output/bin/taskmasterd）"
+run = "make build"
+
+[tasks.web]
+description = "nginx + python の API を taskmasterd で動かす（http://localhost:8080）"
+depends = ["build"]
+raw = true # 制御シェルに端末をそのまま渡す
+run = "./_output/bin/taskmasterd -c configs/web.yaml -l logs/web.log"
+
+[tasks."web:logs"]
+description = "web のイベントログと nginx / api の出力を流し見る"
+run = "tail -F logs/web.log logs/web-nginx.out logs/web-nginx.err logs/web-api.out logs/web-api.err"

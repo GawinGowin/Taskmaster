@@ -47,6 +47,7 @@ printf 'status\nquit\n' | ./_output/bin/taskmasterd -c <config.yaml>  # パイ�
 - `configs/taskmasterd.yaml` — `scripts/test.sh` を被験プロセスにした 11 program と、フルバッファの python（`fullbuf`）。`${TM_ROOT}` を使うので、
   `mise` を通さないときは `TM_ROOT=$PWD ./_output/bin/taskmasterd -c configs/taskmasterd.yaml`
 - `configs/minimal.yaml` — `${TM_ROOT}/logs/` に書く最小例。`TM_ROOT` の渡し方は `configs/taskmasterd.yaml` と同じ
+- `configs/web.yaml` — nginx（:8080）と python の API（`configs/web/app.py`、:8001）を動かして Web サーバーとして公開する例。`mise run web` で起動する（nginx は別途インストールが要る）
 
 `python3 scripts/check-defense.py` は、ディフェンスで試される操作（子の kill、起動しないプロセス、大量の出力、変な入力、起動し直したあとの上キーの履歴、Ctrl-D / `quit` / SIGTERM での終了）を、
 `configs/taskmasterd.yaml` で起動した taskmasterd に擬似端末越しに打って確かめる。先に `make build` が要る。約 1 分半かかる。
