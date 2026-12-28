@@ -23,7 +23,7 @@ var (
 	runAs       = flag.String("u", "", "user to switch to before starting programs; ignored unless started as root")
 	showVersion = flag.Bool("V", false, "print version and exit")
 	noShell     = flag.Bool("noshell", false, "run without the control shell; stop with SIGINT or SIGTERM")
-	syslog      = flag.String("syslog-level", "", "lowest event level to send to syslog: error, warn or info; empty disables it")
+	syslogLevel = flag.String("syslog-level", "", "lowest event level to send to syslog: error, warn or info; empty disables it")
 )
 
 var (
@@ -72,8 +72,8 @@ func run() error {
 	if flag.NArg() > 0 {
 		return &usageError{fmt.Sprintf("unexpected argument: %q", flag.Arg(0))}
 	}
-	if _, ok := notify.AvailableSysloglvl[*syslog]; !ok && *syslog != "" {
-		return &usageError{fmt.Sprintf("invalid value %q for flag -syslog-level: must be error, warn or info", *syslog)}
+	if _, ok := notify.AvailableSysloglvl[*syslogLevel]; !ok && *syslogLevel != "" {
+		return &usageError{fmt.Sprintf("invalid value %q for flag -syslog-level: must be error, warn or info", *syslogLevel)}
 	}
 	cfg, err := config.Load(*cfgPath)
 	if err != nil {
@@ -85,7 +85,7 @@ func run() error {
 	}
 	defer logfile.Close()
 	logHandler := slog.NewTextHandler(logfile, nil)
-	handler, err := notify.WithSyslog(logHandler, *syslog, version)
+	handler, err := notify.WithSyslog(logHandler, *syslogLevel, version)
 	if err != nil {
 		return fmt.Errorf("syslog handler: %w", err)
 	}
