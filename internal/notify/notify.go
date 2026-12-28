@@ -2,6 +2,7 @@ package notify
 
 import (
 	"bytes"
+	"fmt"
 	"io"
 	"log/slog"
 	"log/syslog"
@@ -19,12 +20,19 @@ func WithSyslog(h slog.Handler, level string, version string) (slog.Handler, err
 	if level == "" {
 		return h, nil
 	}
-	l := AvailableSysloglvl[level]
+	l, ok := AvailableSysloglvl[level]
+	if !ok {
+		return nil, fmt.Errorf("unknown syslog level %q", level)
+	}
 	w, err := syslog.New(syslog.LOG_DAEMON|syslog.LOG_WARNING, "taskmasterd")
 	if err != nil {
 		return nil, err
 	}
-	sh := slog.NewTextHandler(newAsyncWriter(w), &slog.HandlerOptions{Level: l,
+	return withWriter(h, newAsyncWriter(w), l, version), nil
+}
+
+func withWriter(h slog.Handler, w io.Writer, level slog.Level, version string) slog.Handler {
+	sh := slog.NewTextHandler(w, &slog.HandlerOptions{Level: level,
 		ReplaceAttr: func(groups []string, a slog.Attr) slog.Attr {
 			if len(groups) == 0 && a.Key == slog.TimeKey {
 				return slog.String("version", version)
@@ -32,8 +40,7 @@ func WithSyslog(h slog.Handler, level string, version string) (slog.Handler, err
 			return a
 		},
 	})
-	multi := slog.NewMultiHandler(h, sh)
-	return multi, nil
+	return slog.NewMultiHandler(h, sh)
 }
 
 func newAsyncWriter(w io.Writer) asyncWriter {

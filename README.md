@@ -96,6 +96,7 @@ version=0fb20da level=ERROR msg=transition id=earlyexit:0 from=BACKOFF to=FATAL 
 ```
 
 行の先頭は、`time` の代わりに taskmasterd のバージョンになる。届いた時刻も見るときは `-o cat` を外す。
+届いた行を Cloud Logging に送る例は [`demo/README.md`](demo/README.md) にある。
 
 ## 子の出力
 
