@@ -74,3 +74,36 @@ func (s *Sink) Close() error {
 	s.f = nil
 	return err
 }
+
+func (s *Sink) EnsureOpen() error {
+	if s == nil {
+		return nil
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.f == nil {
+		return os.ErrClosed
+	}
+	info1, err := os.Stat(s.f.Name())
+	if err != nil {
+		if !errors.Is(err, os.ErrNotExist) {
+			return nil
+		}
+	}
+	info2, err := s.f.Stat()
+	if err != nil {
+		return err
+	}
+	if os.SameFile(info1, info2) {
+		return nil
+	}
+	f, err := os.OpenFile(s.f.Name(), os.O_WRONLY|os.O_CREATE|os.O_APPEND, 0o644)
+	if err != nil {
+		return err
+	}
+	s.bw.Flush()
+	s.f.Close()
+	s.f = f
+	s.bw.Reset(f)
+	return nil
+}

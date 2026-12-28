@@ -111,6 +111,12 @@ func (p *Process) Start() (wait func() (*os.ProcessState, error), err error) {
 
 	var w1, r1 *os.File
 	var w2, r2 *os.File
+	if err = p.stdout.EnsureOpen(); err != nil {
+		return nil, err
+	}
+	if err = p.stderr.EnsureOpen(); err != nil {
+		return nil, err
+	}
 	if p.stdout != nil {
 		r1, w1, err = os.Pipe()
 
