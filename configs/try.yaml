@@ -1,3 +1,0 @@
-programs:
-  plain: {cmd: ["/bin/sh", "-c", "id; umask; sleep 60"], stdout: /root/tm-plain.log}
-  masked: {cmd: ["/bin/sh", "-c", "id; umask; sleep 60"], umask: 0o077, stdout: /root/tm-masked.log}

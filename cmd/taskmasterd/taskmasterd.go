@@ -164,5 +164,9 @@ func dropPrivileges(name string) error {
 	if err := errors.Join(err1, err2); err != nil {
 		return err
 	}
-	return errors.Join(syscall.Setgid(gid), syscall.Setuid(uid))
+	if err := syscall.Setgid(gid); err != nil {
+		return err
+	}
+	return syscall.Setuid(uid)
+
 }
