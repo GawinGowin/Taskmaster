@@ -87,6 +87,8 @@ func (c *Controller) handleRequest(ev evRequest) []string {
 			}
 		}
 		return description
+	case CmdTop: // 引数あり
+		return []string{"not implimented"} 
 	case CmdQuit: // 引数無し
 		n, stoptime := c.beginShutdown("cmd", slog.String("cmd", "quit"))
 		noun := "processes"
