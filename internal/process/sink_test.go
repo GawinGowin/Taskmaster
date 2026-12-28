@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"sync"
@@ -251,8 +252,16 @@ func TestSink_CloseWhileWriting(t *testing.T) {
 
 // TestSink_EnsureOpenParentIsFile は、親ディレクトリが通常のファイルに置き換わっていたら、
 // 開き直せないエラーを返すことを見る。nil を返すと、名前の無くなったファイルに書き続ける子が RUNNING になる。
+// 同じ Sink に書くほかのプロセスは動き続けるので、エラーのあとも前のファイルに書けることも見る。
 func TestSink_EnsureOpenParentIsFile(t *testing.T) {
 	s, path := newTestSink(t)
+	old, err := os.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer old.Close()
+	s.Write([]byte("before\n"))
+
 	dir := filepath.Dir(path)
 	if err := os.RemoveAll(dir); err != nil {
 		t.Fatal(err)
@@ -263,5 +272,17 @@ func TestSink_EnsureOpenParentIsFile(t *testing.T) {
 
 	if err := s.EnsureOpen(); !errors.Is(err, syscall.ENOTDIR) {
 		t.Errorf("EnsureOpen = %v, want ENOTDIR", err)
+	}
+
+	s.Write([]byte("after\n"))
+	if err := s.Close(); err != nil {
+		t.Errorf("Close: %v", err)
+	}
+	b, err := io.ReadAll(old)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "before\nafter\n"; string(b) != want {
+		t.Errorf("前のファイル = %q, want %q", b, want)
 	}
 }
