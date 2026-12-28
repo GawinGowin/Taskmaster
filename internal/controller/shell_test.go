@@ -413,26 +413,36 @@ func TestShell_EOFWhileFollowingSendsQuit(t *testing.T) {
 	}
 }
 
-// TestShell_IgnoresNUL は、空のプロンプトに 0x00（Ctrl-Space）が届いても quit を送らず、次の行を読むことを見る。
+// TestShell_IgnoresNUL は、空のプロンプトに 0x00（Ctrl-Space）が届いても quit を送らず、0x00 の後ろのバイトと次の行を読むことを見る。
 func TestShell_IgnoresNUL(t *testing.T) {
-	cases := []struct{ name, in string }{
-		{"1 回", "\x00"},
-		{"直後に入力が続く", "\x00abc\r"},
-		{"押しっぱなし", strings.Repeat("\x00", 300)},
+	const line = "status web\r"
+	cases := []struct {
+		name   string
+		writes []string // 1 要素が、dropNUL の受け取る 1 回の Read になる
+	}{
+		{"1 回", []string{"\x00", line}},
+		{"直後に 1 バイトずつ続く", strings.Split("\x00"+line, "")},
+		{"ほかのバイトと同じ Read に入る", []string{"\x00" + line}},
+		{"押しっぱなし", append(slices.Repeat([]string{"\x00"}, 300), line)},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			ts := newTestShell(t)
 
 			go func() {
-				// 端末と同じく 1 バイトずつ届ける
-				for _, b := range []byte(tc.in) {
-					ts.in.Write([]byte{b})
+				for _, w := range tc.writes {
+					io.WriteString(ts.in, w)
 				}
 				io.WriteString(ts.in, "status\n")
 			}()
-			if req := ts.recvRequest(t); req.cmd != CmdStatus {
-				t.Errorf("cmd = %v, want CmdStatus(%v)", req.cmd, CmdStatus)
+			req := ts.recvRequest(t)
+			if want := []string{"web"}; req.cmd != CmdStatus || !slices.Equal(req.targets, want) {
+				t.Fatalf("cmd = %v, targets = %q, want CmdStatus(%v), %q", req.cmd, req.targets, CmdStatus, want)
+			}
+			req.reply <- nil
+			// 0x00 を詰めたあとの余りのバイトまで渡すと、行の後ろに 0x00 が残り、次の要求が quit になる。
+			if req := ts.recvRequest(t); req.cmd != CmdStatus || len(req.targets) != 0 {
+				t.Errorf("次の行の cmd = %v, targets = %q, want CmdStatus(%v), 対象なし", req.cmd, req.targets, CmdStatus)
 			}
 		})
 	}
