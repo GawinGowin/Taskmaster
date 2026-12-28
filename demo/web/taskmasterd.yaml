@@ -1,0 +1,47 @@
+# ./_output/bin/taskmasterd -c demo/web/taskmasterd.yaml -l logs/web.log
+# 相対パスは taskmasterd を起動したディレクトリが基準なので、リポジトリの直下で起動する
+
+programs:
+  api:
+    cmd: ["python3", "-u", "demo/web/app.py", "--port", "8001"]
+    autorestart: unexpected # kill -9 なら起動し直す。kill（SIGTERM）では 0 で終わるので EXITED のまま
+    exitcodes: [0]
+    starttime: 2
+    startretries: 3
+    stopsignal: TERM
+    stoptime: 5
+    stdout: logs/web-api.out
+    stderr: logs/web-api.err
+    env:
+      APP_NAME: taskmaster-web-demo
+
+  nginx:
+    # daemon off が無いと親がすぐ終わり、EXITED になる。-e は、設定を読む前に /var/log/nginx を開かせないため
+    cmd: ["nginx", "-p", "./", "-c", "demo/web/nginx.conf", "-e", "stderr", "-g", "daemon off;"]
+    autorestart: unexpected
+    exitcodes: [0]
+    starttime: 5 # nginx はポートを取れないと約 2.5 秒再試行してから終わる。それより長くして FATAL にする
+    startretries: 3
+    stopsignal: QUIT # 処理中のリクエストを返し終えてから止まる
+    stoptime: 10
+    umask: 022
+    stdout: logs/web-nginx.out
+    stderr: logs/web-nginx.err
+
+  # nginx 越しにページと API を 1 回ずつ読む。失敗すると終了コード 1 で終わる
+  smoke:
+    cmd:
+      - python3
+      - -c
+      - |
+        import json, urllib.request
+        for path in ("/", "/api/health"):
+            with urllib.request.urlopen("http://127.0.0.1:8080" + path, timeout=3) as r:
+                print(path, r.status, r.headers.get("Content-Type"))
+        print(json.load(urllib.request.urlopen("http://127.0.0.1:8080/api/health", timeout=3)))
+    autostart: false
+    autorestart: never
+    exitcodes: [0]
+    starttime: 0
+    stdout: logs/web-smoke.out
+    stderr: logs/web-smoke.out
