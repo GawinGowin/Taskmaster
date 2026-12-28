@@ -14,7 +14,10 @@ taskmasterd で nginx と Python の API を動かし、API を止めたり `kil
 
 ## 用意するもの
 
-`python3` と `nginx` が要る。Debian や Ubuntu では `sudo apt install nginx` で入る。
+`python3` と `nginx` が要る。nginx は、次のどちらかで用意する。
+
+- `mise` を使う。「動かす」の手順 1 のコマンドが、初回に nginx 1.31.11 を入れてから起動する。約 160 MB 使う。`sudo` は要らない
+- apt で入れる（Debian や Ubuntu）。`sudo apt install nginx` を実行する
 
 > [!NOTE]
 > apt で入れると、nginx が systemd のサービスとしても起動する。デモには使わないので、要らなければ `sudo systemctl disable --now nginx` で止める。
@@ -26,6 +29,10 @@ taskmasterd で nginx と Python の API を動かし、API を止めたり `kil
 1. taskmasterd を起動し、`status` で `nginx:0` が `RUNNING` になるまで約 5 秒待つ
 
    ```sh
+   # mise を使うとき
+   mise exec conda:nginx@1.31.11 -- ./_output/bin/taskmasterd -c demo/web/taskmasterd.yaml -l logs/web.log
+
+   # apt で nginx を入れたとき
    ./_output/bin/taskmasterd -c demo/web/taskmasterd.yaml -l logs/web.log
    ```
 
