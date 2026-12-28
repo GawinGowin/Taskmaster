@@ -3,6 +3,7 @@
 taskmasterd が `-syslog-level` で同じ機械の syslog に送る通知を Fluent Bit で読み、Google Cloud の Cloud Logging に送る。
 通知は journald の journal から読むので、syslog を journald が受け、`/var/log/journal` に保存している Linux で動かす。
 コマンドは、断りが無ければリポジトリの直下で実行する。先に `make build` が要る。
+nginx と Python の API を taskmasterd で動かすデモは [`web/README.md`](web/README.md) にある。
 
 | ファイル | 役割 |
 | --- | --- |

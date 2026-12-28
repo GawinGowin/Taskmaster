@@ -1,12 +1,14 @@
 #!/usr/bin/env python3
-"""configs/web.yaml の api。標準ライブラリだけで書いた小さな JSON API。
+"""nginx の後ろで動く、標準ライブラリだけで書いた小さな JSON API。
 
   GET /api/health  {"status": "ok", "pid": ..., "uptime": ...}
   GET /api/time    {"now": "2026-12-28T12:34:56+09:00"}
   GET /api/env     taskmasterd が env で渡した値（APP_NAME）と、自分の pid / pgid
 
-アクセスログは 1 行 1 JSON で stdout に出す（taskmasterd が logs/web-api.out に書く）。
-SIGTERM を受けたら受付を止めて終了コード 0 で終わる（autorestart: unexpected なので上げ直されない）。
+アクセスログは 1 行 1 JSON で stdout に出す。
+SIGTERM を受けたら受付を止めて終了コード 0 で終わる。taskmasterd の外から SIGTERM を送ったときは、
+0 が exitcodes に含まれるので、autorestart: unexpected では起動し直さない。
+`stop api` で止めたときは、終了コードも autorestart も関係なく STOPPED になる。
 """
 
 import argparse
@@ -55,9 +57,11 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(data)
 
     def log_message(self, fmt, *args):
+        # リクエスト行を読めないと、headers が無いまま呼ばれる
+        headers = getattr(self, "headers", None) or {}
         print(json.dumps({
             "time": datetime.now().astimezone().isoformat(timespec="milliseconds"),
-            "client": self.headers.get("X-Forwarded-For", self.client_address[0]),
+            "client": headers.get("X-Forwarded-For", self.client_address[0]),
             "request": self.requestline,
             "msg": fmt % args,
         }, ensure_ascii=False))

@@ -13,12 +13,12 @@
 </head>
 <body>
 <h1>taskmaster web demo</h1>
-<p>このページは nginx が <code>configs/web/public/</code> から返しています。
+<p>このページは nginx が <code>demo/web/public/</code> から返しています。
 下の値は nginx が <code>/api/</code> を python の <code>app.py</code> に流した結果で、2 秒ごとに取り直します。</p>
 <p>API: <strong id="state">…</strong></p>
 <pre id="out">loading…</pre>
 <p>制御シェルで <code>stop api</code> と打つと 503 に、<code>start api</code> で戻ります。
-<code>kill</code> で落としても taskmasterd が上げ直すので、pid が変わるのが見えます。</p>
+下の <code>pid</code> に <code>kill -9</code> を送ると、taskmasterd が api を起動し直し、pid が変わります。</p>
 <script>
 async function poll() {
   const state = document.getElementById("state");
