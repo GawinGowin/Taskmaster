@@ -8,7 +8,7 @@
 > `autorestart` / `exitcodes` で上げ直す。`starttime` 内に死んだ起動失敗は BACKOFF を挟んで再試行し、`startretries` を超えると FATAL。
 > SIGINT / SIGTERM を受けると全 program を `stopsignal` → `stoptime` 経過で SIGKILL の順に止めてから終了する（どちらもプロセスグループ宛）。
 > 遷移・起動・SIGKILL・受けたシグナルは[イベントログ](#イベントログ)のファイルに 1 行ずつ追記する。`umask` は子にだけ効く。
-> 制御シェルでは `status` / `start` / `stop` / `restart` / `reload` / `quit` / `logs` / `describe` が使える。
+> 制御シェルでは `status` / `start` / `stop` / `restart` / `reload` / `quit` / `logs` / `describe` / `top` が使える。
 > SIGHUP かシェルの `reload` で設定ファイルを読み直し、program ごとの差分だけを反映する。変わっていない program のプロセスは再起動しない。
 
 ## ビルドと実行
