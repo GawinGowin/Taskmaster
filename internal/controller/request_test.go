@@ -195,6 +195,7 @@ func TestRequest_EveryCommandReplies(t *testing.T) {
 		{CmdStatus, nil},
 		{CmdReload, nil},
 		{CmdDescribe, []string{"nosuch"}},
+		{CmdTop, nil},
 	} {
 		got := request(t, c, tc.cmd, tc.targets...)
 		if len(got) == 0 || slices.Contains(got, "") {
@@ -271,6 +272,33 @@ func TestRequest_Describe(t *testing.T) {
 	} {
 		if got := request(t, c, CmdDescribe, tc.targets...); !slices.Equal(got, []string{tc.want}) {
 			t.Errorf("describe %q = %q, want %q", tc.targets, got, []string{tc.want})
+		}
+	}
+}
+
+// TestRequest_Top は、行が打った順に並び、エラーの行が表の後ろに付くことを見る。
+func TestRequest_Top(t *testing.T) {
+	c := newLoop(t, map[string]config.Program{"healthy": idle(2), "manual": idle(1)})
+
+	const nosuch = "nosuch: ERROR (no such program)"
+	for _, tc := range []struct {
+		targets []string
+		want    []string // 表の行は 1 列目だけ
+	}{
+		{nil, []string{"NAME", "healthy:0", "healthy:1", "manual:0"}},
+		{[]string{"manual", "healthy", "manual:0"}, []string{"NAME", "manual:0", "healthy:0", "healthy:1"}},
+		{[]string{"nosuch", "manual:0"}, []string{"NAME", "manual:0", nosuch}},
+		{[]string{"nosuch"}, []string{nosuch}},
+	} {
+		var got []string
+		for _, l := range request(t, c, CmdTop, tc.targets...) {
+			if !strings.Contains(l, "ERROR") {
+				l, _, _ = strings.Cut(l, " ")
+			}
+			got = append(got, l)
+		}
+		if !slices.Equal(got, tc.want) {
+			t.Errorf("top %q = %q, want %q", tc.targets, got, tc.want)
 		}
 	}
 }

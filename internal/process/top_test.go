@@ -63,6 +63,12 @@ func TestTop(t *testing.T) {
 	if err != nil || rate < lo-0.05 || rate > hi+0.05 {
 		t.Errorf("CPU%% = %q, want %.1f 以上 %.1f 以下", got[2], lo, hi)
 	}
+
+	busy.SetState(Exited) // 終了したあとも Pid は最後の値が残る
+	lines = Top([]*Process{busy})
+	if got, want := strings.Fields(lines[len(lines)-1]), []string{"busy:0", "-", "-", "-", "-", "-"}; !slices.Equal(got, want) {
+		t.Errorf("終了した子の行 = %q, want %q", got, want)
+	}
 }
 
 func groupRSS(t *testing.T, pgid int) (bytes, procs int) {
@@ -88,4 +94,23 @@ func groupRSS(t *testing.T, pgid int) (bytes, procs int) {
 		procs++
 	}
 	return bytes, procs
+}
+
+// TestParseStat は、コマンド名に空白と ) があっても、man の番号の位置で欄を取れることを見る。
+func TestParseStat(t *testing.T) {
+	line := "4017287 (a b) c) S 4017286 4017285 4001932 0 -1 4194304 139 0 0 0 22 3 0 0 20 0 1 0 100 5799936 527"
+	f := parseStat([]byte(line))
+	if len(f) != 25 {
+		t.Fatalf("parseStat() = %q, want 25 個", f)
+	}
+	got := []string{f[3], f[4], f[5], f[14], f[15]}
+	if want := []string{"S", "4017286", "4017285", "22", "3"}; !slices.Equal(got, want) {
+		t.Errorf("state, ppid, pgrp, utime, stime = %q, want %q", got, want)
+	}
+
+	for _, line := range []string{"", "4017287", ") (", "4017287 (sh)"} {
+		if f := parseStat([]byte(line)); len(f) != 0 {
+			t.Errorf("parseStat(%q) = %q, want 空", line, f)
+		}
+	}
 }
