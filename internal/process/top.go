@@ -16,6 +16,7 @@ import (
 
 const (
 	procMountPoint = "/proc"
+	clockTick      = 10 * time.Millisecond // utime と stime の単位。Go が対応する Linux では USER_HZ が 100（man 5 proc_pid_stat）
 )
 
 var (
@@ -33,7 +34,7 @@ type usage struct {
 
 func Top(ps []*Process) []string {
 	rows := make([]*usage, 0, len(ps))
-	ret := map[int]*usage{} // key は pgrp
+	byPgrp := map[int]*usage{}
 	for _, p := range ps {
 		u := &usage{id: p.ID()}
 		rows = append(rows, u)
@@ -41,19 +42,19 @@ func Top(ps []*Process) []string {
 		case Starting, Running, Stopping:
 			u.pid = p.Pid()
 			u.started = p.Started()
-			ret[u.pid] = u
+			byPgrp[u.pid] = u
 		}
 	}
-	procs, err := allProcs(procMountPoint)
+	procs, err := allProcs()
 	if err != nil {
-		return []string{err.Error()}
+		return []string{fmt.Sprintf("top: ERROR (%s)", err)}
 	}
 	for _, pid := range procs {
 		pgrp, cpu, err := readStat(pid)
 		if err != nil {
 			continue
 		}
-		u := ret[pgrp]
+		u := byPgrp[pgrp]
 		if u == nil {
 			continue
 		}
@@ -100,8 +101,8 @@ func topCells(u *usage, now time.Time) []string {
 }
 
 // https://github.com/prometheus/procfs/blob/0d159052f8a507edbf4344f91c97c31b8a4ed805/proc.go#L104-L126
-func allProcs(m string) ([]int, error) {
-	d, err := os.Open(m)
+func allProcs() ([]int, error) {
+	d, err := os.Open(procMountPoint)
 	if err != nil {
 		return nil, err
 	}
@@ -136,7 +137,7 @@ func readStat(pid int) (pgrp int, cpu time.Duration, err error) {
 	if err1 != nil || err2 != nil || err3 != nil {
 		return 0, 0, errors.Join(err1, err2, err3)
 	}
-	return pgrp, time.Duration(utime+stime) * 10 * time.Millisecond, nil
+	return pgrp, time.Duration(utime+stime) * clockTick, nil
 }
 
 func readResident(pid int) (pages int, err error) {
