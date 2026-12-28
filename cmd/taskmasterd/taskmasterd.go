@@ -93,6 +93,10 @@ func run() error {
 	if err != nil {
 		return err
 	}
+	err = dropPrivileges(*runAs)
+	if err != nil {
+		return errors.Join(fmt.Errorf("drop privileges: %w", err), c.Close())
+	}
 	logger := slog.New(handler)
 
 	var shell *controller.Shell
