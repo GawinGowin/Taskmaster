@@ -3,9 +3,11 @@ package controller
 import (
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	"taskmaster/internal/config"
+	"taskmaster/internal/process"
 )
 
 // TestNew_View は、New が View を 1 つ作り、View() が毎回同じものを返すことを見る。
@@ -126,5 +128,21 @@ func TestShell_LogsSendsRequest(t *testing.T) {
 				t.Errorf("エラーの応答のあとの要求の cmd = %v, want CmdStatus(%v)", req.cmd, CmdStatus)
 			}
 		})
+	}
+}
+
+// TestShell_LogsNoPrograms は、program が 1 つも無いという応答を受けたら、シェルがその行を出し、追従を始めずに次の行を読むことを見る。
+func TestShell_LogsNoPrograms(t *testing.T) {
+	ts := newTestShell(t)
+	ts.sh.view = process.NewView()
+
+	ts.write(t, "logs")
+	ts.recvRequest(t).reply <- []string{noPrograms}
+	ts.write(t, "status")
+	if req := ts.recvRequest(t); req.cmd != CmdStatus {
+		t.Errorf("応答のあとの要求の cmd = %v, want CmdStatus(%v)", req.cmd, CmdStatus)
+	}
+	if got := ts.out.String(); !strings.Contains(got, noPrograms+"\n") {
+		t.Errorf("出力 = %q, %q の行が無い", got, noPrograms)
 	}
 }

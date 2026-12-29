@@ -224,6 +224,9 @@ func TestRequest_NoPrograms(t *testing.T) {
 		{CmdTop, []string{"all", "nosuch"}, noSuch},
 		{CmdDescribe, []string{"all"}, none},
 		{CmdDescribe, []string{"all", "nosuch"}, noSuch},
+		{CmdLogs, nil, none},
+		{CmdLogs, []string{"all"}, none},
+		{CmdLogs, []string{"all", "nosuch"}, noSuch},
 	} {
 		if got := request(t, c, tc.cmd, tc.targets...); !slices.Equal(got, tc.want) {
 			t.Errorf("%s %q = %q, want %q", cmdName(tc.cmd), tc.targets, got, tc.want)
