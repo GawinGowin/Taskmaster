@@ -289,7 +289,7 @@ func (s *Shell) Run() error {
 			if len(r) > 0 {
 				fmt.Fprintln(s.rl.Stdout(), strings.Join(r, "\n"))
 			}
-			if hasErrorLine(r) {
+			if hasErrorLine(r) || slices.Contains(r, noPrograms) {
 				continue
 			}
 			if err := s.follow(targets); err != nil {

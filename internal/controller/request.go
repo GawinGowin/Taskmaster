@@ -70,6 +70,9 @@ func (c *Controller) handleRequest(ev evRequest) []string {
 		if len(errs) > 0 {
 			return errs
 		}
+		if len(ps) == 0 {
+			return []string{noPrograms}
+		}
 		return c.discardNotices(ps)
 	case CmdReload: // 引数無し
 		if c.shutdown {
