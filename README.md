@@ -102,7 +102,7 @@ SIGCHLD（子が終了したときに、カーネルが親に送るシグナル�
 
 | 終了したときの状態 | 処理 |
 |---|---|
-| `STARTING` | 起動の失敗として `startFailed` を呼ぶ。`BACKOFF` に移し、失敗の回数 × 500 ms 待って起動し直す。回数が `startretries` を超えたら `FATAL` |
+| `STARTING` | 起動から `starttime` 秒たつ前なら、起動の失敗として `startFailed` を呼ぶ。`BACKOFF` に移し、失敗の回数 × 500 ms 待って起動し直す。回数が `startretries` を超えたら `FATAL`。`starttime` 秒以上たっていれば、`RUNNING` に移してから `RUNNING` の行の処理をする |
 | `RUNNING` | `EXITED` に移し、`autorestart` に従って起動し直す。taskmasterd の終了中は起動し直さない |
 | `STOPPING` | `STOPPED` に移す。reload で設定から消えたか、`numprocs` を減らして余ったプロセスなら、管理の対象から外す。`restart` などの予約（`StartAfterStop`）があれば、失敗の回数を 0 に戻して起動する |
 
@@ -114,13 +114,18 @@ SIGCHLD（子が終了したときに、カーネルが親に送るシグナル�
 - `startretries: 2` なら、最初の 1 回と再試行の 2 回で、合計 3 回起動する
 - `RUNNING` になると失敗の回数は 0 に戻る。`crashloop` が何度終了しても `FATAL` にならないのはこのため
 
-実行ファイルが無いときも起動の失敗として扱い、再試行のあと `FATAL` になる。`status` の `INFO` は `cmd` の書き方で変わる。
+実行ファイルが無くて子を起動できないとき（下の表の 1・2 行目）は、`starttime` の値によらず起動の失敗として扱い、再試行のあと `FATAL` になる。
+`/` を含むパスに `umask` を付けた program（3 行目）は、[umask を設定する踏み台](#umask--子にだけ効かせる)までは起動できていて、踏み台が exec に失敗して終了コード 127 で終わる。
+この終了も `starttime` で分けるので、起動の失敗になるのは起動から `starttime` 秒たつ前に終わったときだけになる。
+`starttime: 0` では稼働後の終了になり、`autorestart` が `always` か、`unexpected` で `exitcodes` に 127 が無ければ、待ち時間なしで起動し直し続けて `FATAL` にならない。
+
+`FATAL` になったときの `status` の `INFO` は、`cmd` の書き方と `umask` の有無で変わる。
 
 | `cmd` の書き方 | `umask` | `INFO` |
 |---|---|---|
 | `nosuchcmd`（`PATH` から探す） | あってもなくても同じ | `exec: "nosuchcmd": executable file not found in $PATH` |
 | `/no/such/file`（`/` を含む） | なし | `fork/exec /no/such/file: no such file or directory` |
-| `/no/such/file`（`/` を含む） | あり | `exit status 127`。[umask を設定する踏み台](#umask--子にだけ効かせる)は起動できていて、踏み台の exec が失敗する |
+| `/no/such/file`（`/` を含む） | あり | `exit status 127` |
 
 ### シグナルで終了した子は、常に予期しない終了として扱う
 
