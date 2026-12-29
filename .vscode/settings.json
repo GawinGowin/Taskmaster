@@ -1,0 +1,4 @@
+{
+  "go.goroot": null,
+  "go.alternateTools": { "go": "~/.local/share/mise/shims/go" }
+}
