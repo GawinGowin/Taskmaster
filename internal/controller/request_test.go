@@ -204,6 +204,33 @@ func TestRequest_EveryCommandReplies(t *testing.T) {
 	}
 }
 
+// TestRequest_NoPrograms は、設定に program が 1 つも無いとき、全プロセスを対象にした表示のコマンドが
+// 空の応答ではなく、その旨の 1 行を返すことを見る。対象のエラーがあれば、エラーの行だけを返す。
+func TestRequest_NoPrograms(t *testing.T) {
+	c := newLoop(t, map[string]config.Program{})
+
+	none := []string{"no programs configured"}
+	noSuch := []string{"nosuch: ERROR (no such program)"}
+	for _, tc := range []struct {
+		cmd     Command
+		targets []string
+		want    []string
+	}{
+		{CmdStatus, nil, none},
+		{CmdStatus, []string{"all"}, none},
+		{CmdStatus, []string{"all", "nosuch"}, noSuch},
+		{CmdTop, nil, none},
+		{CmdTop, []string{"all"}, none},
+		{CmdTop, []string{"all", "nosuch"}, noSuch},
+		{CmdDescribe, []string{"all"}, none},
+		{CmdDescribe, []string{"all", "nosuch"}, noSuch},
+	} {
+		if got := request(t, c, tc.cmd, tc.targets...); !slices.Equal(got, tc.want) {
+			t.Errorf("%s %q = %q, want %q", cmdName(tc.cmd), tc.targets, got, tc.want)
+		}
+	}
+}
+
 // TestRequest_StatusErrorsAfterTable は、status のエラーの行が表の後ろに引数の順で並ぶことを見る。
 // 全部エラーのときは見出し行を出さない。
 func TestRequest_StatusErrorsAfterTable(t *testing.T) {

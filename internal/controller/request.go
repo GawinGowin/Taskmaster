@@ -10,6 +10,8 @@ import (
 	"taskmaster/internal/process"
 )
 
+const noPrograms = "no programs configured"
+
 func (c *Controller) handleRequest(ev evRequest) []string {
 	sc, ok := lookupCmd(ev.cmd)
 	if !ok || ev.cmd == CmdHelp { // help はシェルが処理し、ループには送らない
@@ -56,6 +58,9 @@ func (c *Controller) handleRequest(ev evRequest) []string {
 			ret = append(ret, process.StatusTable(sts, time.Now())...)
 		}
 		ret = append(ret, errs...)
+		if len(ret) == 0 {
+			ret = append(ret, noPrograms)
+		}
 		return ret
 	case CmdLogs: // 引数あり
 		if len(targets) == 0 {
@@ -79,6 +84,9 @@ func (c *Controller) handleRequest(ev evRequest) []string {
 		if len(errs) > 0 {
 			return errs
 		}
+		if len(ps) == 0 {
+			return []string{noPrograms}
+		}
 		description := []string{}
 		for i, p := range ps {
 			description = append(description, p.Describe(time.Now())...)
@@ -97,6 +105,9 @@ func (c *Controller) handleRequest(ev evRequest) []string {
 			ret = append(ret, process.Top(ps)...)
 		}
 		ret = append(ret, errs...)
+		if len(ret) == 0 {
+			ret = append(ret, noPrograms)
+		}
 		return ret
 	case CmdQuit: // 引数無し
 		n, stoptime := c.beginShutdown("cmd", slog.String("cmd", "quit"))
