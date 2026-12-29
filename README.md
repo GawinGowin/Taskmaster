@@ -2,6 +2,7 @@
 
 設定ファイルに書かれたプログラムを子プロセスとして起動し、生かし続ける監視デーモン
 （supervisord 相当）。フォアグラウンドに留まり、制御シェルから状態を見たり start / stop したりできる。
+動きの理由と、それを書いたコードの場所は[仕組みの要点](#仕組みの要点)にある。
 
 > [!NOTE]
 > **現状は起動・再起動・停止、イベントログ、制御シェル、設定の再読み込みまで実装済み。** 設定を読み、`autostart` の program を起動して STARTING → RUNNING → EXITED の遷移を追い、
@@ -54,6 +55,123 @@ printf 'status\nquit\n' | ./_output/bin/taskmasterd -c <config.yaml>  # パイ�
 `make e2e` は、taskmasterd を子プロセスとして起動し、`status` の出力とイベントログで次を確かめる（`test/e2e.py`、約 1 分）。
 `configs/taskmasterd.yaml` の 12 program が全部起動すること、reload で変えていない program の pid が変わらないこと、program の追加と削除、`numprocs` だけの増減、`cmd` の変更で止めてから起動し直すこと、壊れた設定を読ませても今の設定のまま動き続けること。
 `noisy` の出力が 1 時間・1 日でどれだけディスクを使うかの試算も出す。`make e2e E2E_ARGS='resize cmd'` でシナリオを選べる。
+
+## 仕組みの要点
+
+動きの理由と、それを書いたコードの場所。各項目の 1 文目が答えで、続きがその根拠。図と詳しい説明は [wiki の全体像](https://github.com/GawinGowin/Taskmaster/wiki/Overview)にある。
+
+| 知りたいこと | コードの場所 |
+|---|---|
+| イベントを処理するループ | [`controller.go`](internal/controller/controller.go) の `run` |
+| 子の起動と、終了を待つ goroutine | [`controller.go`](internal/controller/controller.go) の `start`、[`process.go`](internal/process/process.go) の `Start` / `buildCmd` |
+| 子が終了したあとの分岐 | [`controller.go`](internal/controller/controller.go) の `run` の `case evExited` |
+| 起動の失敗と再試行 | [`controller.go`](internal/controller/controller.go) の `startFailed` |
+| 停止シグナルと SIGKILL | [`controller.go`](internal/controller/controller.go) の `stop` / `sendSignal`、`run` の `case evStopTimeout` |
+| taskmasterd の終了 | [`controller.go`](internal/controller/controller.go) の `beginShutdown` / `isAllTerminal` |
+| 設定の差分と反映 | [`spec.go`](internal/config/spec.go) の `Diff`、[`controller.go`](internal/controller/controller.go) の `reload` |
+| 子の出力の読み書き | [`pump.go`](internal/process/pump.go) の `pump`、[`sink.go`](internal/process/sink.go) の `Sink` |
+| 制御シェルと補完 | [`shell.go`](internal/controller/shell.go) の `Run` / `request`、[`completer.go`](internal/controller/completer.go) の `Do` |
+
+### taskmasterd がすること
+
+設定ファイルに書いた program を子プロセスとして起動し、終了を検知して、設定の条件に合えば起動し直す。
+フォアグラウンドに留まり、同じ端末の制御シェルから `status` / `start` / `stop` / `restart` / `reload` で操作する。
+直接使う外部ライブラリは、行編集の `chzyer/readline` と設定を読む `yaml.v3` の 2 つ。`golang.org/x/sys` は readline が使う間接の依存で、子の管理は標準ライブラリだけで書いている。
+
+### 状態を書き換えるのはイベントループ 1 本だけ
+
+プロセスの状態を mutex で守らないのは、書き換える goroutine がイベントループ（`run`）の 1 本しかないから。
+子の終了を待つ goroutine、タイマー、シグナルを受ける goroutine、制御シェルは、起きたことをイベントとして channel に送るだけで、状態には触らない。
+
+- シェルの要求には返信用の channel が付いていて、ループがそこに応答を返す。シェルが `Readline()` で入力を待っている間も、ループは別の goroutine なので止まらない
+- `start` の応答は `STARTING` に移した直後に返る。`RUNNING` になるまで待つと、その間ほかのイベントを処理できない
+- 古いタイマーが新しいプロセスを止めることはない。起動のたびに世代番号（`gen`）を 1 進め、イベントの `gen` が今の値と違えば捨てる
+- ループが持つデータのうち、外の goroutine が直接読むのは補完に使う program 名の一覧だけで、`atomic.Pointer` で一覧ごと差し替える。`Sink` と `View` の mutex は出力を守るもので、状態とは関係ない
+
+### 子の終了は `cmd.Wait()` で知る
+
+子ごとに goroutine を 1 本起動して `cmd.Wait()` で待ち、戻ったら `evExited` をループに送る。`cmd.Wait()` が終了状態を回収するので、ゾンビも残らない。
+
+SIGCHLD（子が終了したときに、カーネルが親に送るシグナル）は使わない。
+続けて届いた SIGCHLD は 1 つにまとまることがあり、Go の `signal.Notify` ではどの子が終了したかも分からない。そのため、SIGCHLD で終了を知るなら、受けるたびに終了した子を全部探す処理（`wait4(-1)` の繰り返しなど）が要る。
+この処理が `cmd.Wait()` より先に終了状態を取ると、`cmd.Wait()` は `no child processes` で失敗し、終了コードが分からなくなる。
+
+### 子が終了したあとの処理は、終了したときの状態で決まる
+
+`case evExited` に来た時点で、子はもう終了している。SIGKILL を送るのはここではなく `case evStopTimeout`。
+
+| 終了したときの状態 | 処理 |
+|---|---|
+| `STARTING` | 起動の失敗として `startFailed` を呼ぶ。`BACKOFF` に移し、失敗の回数 × 500 ms 待って起動し直す。回数が `startretries` を超えたら `FATAL` |
+| `RUNNING` | `EXITED` に移し、`autorestart` に従って起動し直す。taskmasterd の終了中は起動し直さない |
+| `STOPPING` | `STOPPED` に移す。reload で設定から消えたか、`numprocs` を減らして余ったプロセスなら、管理の対象から外す。`restart` などの予約（`StartAfterStop`）があれば、失敗の回数を 0 に戻して起動する |
+
+### 起動の失敗と、稼働後の終了は `starttime` で分ける
+
+起動から `starttime` 秒たつ前に終了したら起動の失敗で、`startretries` の対象になる。たったあとの終了は `autorestart` の対象になる。
+
+- 起動の失敗では、終了コードが `exitcodes` にあっても見ない
+- `startretries: 2` なら、最初の 1 回と再試行の 2 回で、合計 3 回起動する
+- `RUNNING` になると失敗の回数は 0 に戻る。`crashloop` が何度終了しても `FATAL` にならないのはこのため
+
+実行ファイルが無いときも起動の失敗として扱い、再試行のあと `FATAL` になる。`status` の `INFO` は `cmd` の書き方で変わる。
+
+| `cmd` の書き方 | `umask` | `INFO` |
+|---|---|---|
+| `nosuchcmd`（`PATH` から探す） | あってもなくても同じ | `exec: "nosuchcmd": executable file not found in $PATH` |
+| `/no/such/file`（`/` を含む） | なし | `fork/exec /no/such/file: no such file or directory` |
+| `/no/such/file`（`/` を含む） | あり | `exit status 127`。[umask を設定する踏み台](#umask--子にだけ効かせる)は起動できていて、踏み台の exec が失敗する |
+
+### シグナルで終了した子は、常に予期しない終了として扱う
+
+`autorestart: unexpected` の子が稼働中（`RUNNING`）にシグナルで終了したら、`exitcodes` に何を書いていても起動し直す。
+`isExpected` は、自分で終了したのでなければ（`!ps.Exited()`）終了コードを見ずに false を返す。`unexpected` はその逆の値を使う（`restart = !ok`）ので、起動し直すことになる。
+
+### 停止シグナルはプロセスグループ全体に送る
+
+停止シグナルも SIGKILL も、子だけでなく、子が作った孫にも直接届く。
+起動時の `Setpgid: true` で子を新しいプロセスグループのリーダーにするので、グループの番号は子の pid と同じになる。`syscall.Kill(-pid, sig)` の負の pid は、そのグループの全員に送るという意味。
+子だけに送ると、`sh -c` が起動した孫が残ることがある。孫が自分で別のグループに移った場合は届かない。
+
+`stop` は `stopsignal` を送って `stoptime` 秒のタイマーを設定する。タイマーが切れても `STOPPING` のままなら、`case evStopTimeout` が SIGKILL を送る。待っている間もループは止まらないので、シェルは使える。
+
+### 終了するときは、全部の子に同時に停止シグナルを送る
+
+`quit`、Ctrl-D、SIGINT、SIGTERM は、どれも `beginShutdown` を通る。プロンプトで打つ Ctrl-C は、打ちかけの行を消すだけで終了しない。
+
+1. `shutdown` を true にする。これ以後に終了した子は、`autorestart` が `always` でも起動し直さない
+2. program 名の順に、それぞれの `stopsignal` を送る。1 つずつ終了を待たないので、かかる時間は最も長い `stoptime` でほぼ決まる
+3. `stoptime` を過ぎても残っている子に SIGKILL を送る
+4. 全部の子が `STOPPED` / `EXITED` / `FATAL` になったらループを抜け、溜めた出力を書き出し、`msg=exit` を書いて終わる
+
+### 出力の行が混ざらないのは、書き手が 1 つだから
+
+子の出力はパイプで受け、出力ファイル 1 つにつき 1 つの `Sink` が書く。子ごとの `pump` が同じ `Sink` に 1 行ずつ（16 KiB まで）渡し、`Sink` の mutex が順番を守る。
+
+1 つのファイルを `O_APPEND` で開いて複数の子に直接渡すと、行が壊れることがある。
+`O_APPEND` が保証するのは、1 回の `write(2)` がファイルの末尾に書かれることまで。python や C の stdio は、行の切れ目に関係なく数 KiB ごとにまとめて書くので、1 行が 2 回の `write(2)` に分かれ、その間に別の子の書き込みが入る。
+データは失われず、行の途中に別の行が挟まる。書くのは子なので、taskmasterd の側で mutex を取っても防げない。
+
+### reload は、全部確かめてから反映する
+
+設定の一部だけが反映されることはない。`reload` は次の順に進み、1 か 2 で失敗したら、動いているプロセスに触らずにエラーを返す。
+
+1. `config.Load` で新しい設定を読んで検証する
+2. `Diff` で差分を出し、追加・変更した program と `numprocs` を変えた program の `stdout` / `stderr` を全部開く
+3. 差分をプロセスに反映する
+
+`exitcodes` の順番だけを変えても起動し直さないのは、読むときに並べ替えて重複を除くから（`ExitCodes.UnmarshalYAML`）。
+
+### イベントログと子の出力は pid で対応づける
+
+イベントログの `msg=spawn` の行に、`id=healthy:0` と `pid=` が並んでいる。
+出力ファイルには子が書いたバイト列をそのまま書き、taskmasterd は時刻も名前も足さない。`configs/taskmasterd.yaml` の出力にある `[healthy:<pid>]` は、`scripts/test.sh` が自分で書いている。
+pid を書かない program の出力は、ファイルからはどのプロセスのものか分からない。`logs` で見ると、行の先頭に `healthy:0/<pid>` が付く。
+
+### `logs` は出力を見るだけで、子の標準入力にはつながない
+
+`logs` は、`pump` が読んだ行を端末にも流す。`q` か Ctrl-C でプロンプトに戻り、子は動き続ける。
+端末が遅くて 1024 行を超えて溜まると、超えた行は端末に出さず、`[... N lines dropped]` と数を出す。端末を待たないので、子は止まらず、出力ファイルには全部の行が残る。
 
 ## イベントログ
 
@@ -268,13 +386,13 @@ env:
 （`ps` の子の親は taskmasterd のまま。中間プロセスは残らない）。`umask` を書かなければ踏み台を通らず、taskmasterd の umask を継承する。
 
 コマンドを `PATH` から探すのは踏み台ではなく taskmasterd 側なので、見つからないときは `umask` の有無にかかわらず起動前に失敗する
-（イベントログの `err=` に `executable file not found in $PATH`）。踏み台が exec に失敗したときは、`env(1)` と同じ終了コードで終わる。
+（イベントログの `err=` に `executable file not found in $PATH`）。`/` を含むパスは探さずに踏み台へ渡すので、ファイルが無ければ踏み台が exec に失敗する。踏み台が exec に失敗したときは、`env(1)` と同じ終了コードで終わる。
 
 | `exitcode=` | 意味 |
 |---|---|
 | `125` | 踏み台自身の失敗（umask を読めなかった） |
 | `126` | 見つかったが起動できない（実行権限が無い、ディレクトリ、実行形式でない） |
-| `127` | 探したあとでファイルが消えた、または shebang のインタプリタが無い |
+| `127` | `/` を含むパスで書いたファイルが無い、`PATH` から探したあとでファイルが消えた、または shebang のインタプリタが無い |
 
 理由は子の `stderr` に `error: __spawn: exec <パス>: <理由>` の 1 行で残る（`stderr` 未指定なら捨てられる）。
 
